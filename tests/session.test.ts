@@ -1,0 +1,140 @@
+import { describe, it, expect } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expandMentions, loadProjectMemory } from "../core/context.ts";
+import { parseEnv } from "../core/env.ts";
+import { trimHistory } from "../modes/session/engine.ts";
+import { readUsage, diffStats, formatTokens } from "../tui/render.ts";
+import { ActionTracker } from "../modes/agent/action.tracker.ts";
+import { ToolExecutor } from "../modes/agent/tool.executor.ts";
+import { defaultAgentConfig } from "../modes/agent/types.ts";
+import { fallback } from "../ai/ai.config.ts";
+
+function tempWorkspace(): string {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fuc-test-")));
+}
+
+describe("expandMentions", () => {
+  it("attaches workspace files and reports missing ones", () => {
+    const root = tempWorkspace();
+    fs.writeFileSync(path.join(root, "a.ts"), "export const a = 1;");
+    const r = expandMentions("explain @a.ts and @nope.ts.", root);
+    expect(r.attached).toEqual(["a.ts"]);
+    expect(r.missing).toEqual(["nope.ts"]);
+    expect(r.prompt).toContain('<file path="a.ts">');
+    expect(r.prompt).toContain("export const a = 1;");
+  });
+
+  it("refuses files outside the workspace", () => {
+    const root = tempWorkspace();
+    const outside = path.join(os.tmpdir(), `fuc-outside-${Date.now()}.txt`);
+    fs.writeFileSync(outside, "secret");
+    const r = expandMentions(`read @${path.relative(root, outside).split(path.sep).join("/")}`, root);
+    expect(r.attached).toEqual([]);
+    expect(r.prompt).not.toContain("secret");
+    fs.rmSync(outside);
+  });
+
+  it("ignores emails", () => {
+    const r = expandMentions("mail me at dev@example.com", tempWorkspace());
+    expect(r.attached).toEqual([]);
+    expect(r.missing).toEqual([]);
+  });
+});
+
+describe("project memory", () => {
+  it("loads AGENTS.md", () => {
+    const root = tempWorkspace();
+    fs.writeFileSync(path.join(root, "AGENTS.md"), "Use tabs.");
+    const mem = loadProjectMemory(root);
+    expect(mem.files).toEqual(["AGENTS.md"]);
+    expect(mem.text).toContain("Use tabs.");
+  });
+});
+
+describe("parseEnv", () => {
+  it("handles comments, quotes and export", () => {
+    const env = parseEnv('# c\nA=1\nexport B="two words"\nC=\'x\'\nD=');
+    expect(env).toEqual({ A: "1", B: "two words", C: "x", D: "" });
+  });
+});
+
+describe("trimHistory", () => {
+  it("keeps history bounded and starting at a user message", () => {
+    const msgs = Array.from({ length: 50 }, (_, i) => ({
+      role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+      content: String(i),
+    }));
+    const trimmed = trimHistory(msgs, 9);
+    expect(trimmed.length).toBeLessThanOrEqual(9);
+    expect(trimmed[0]!.role).toBe("user");
+    expect(trimmed.at(-1)!.content).toBe("49");
+  });
+});
+
+describe("render helpers", () => {
+  it("reads both old and new usage shapes", () => {
+    expect(readUsage({ inputTokens: 10, outputTokens: 5 })).toEqual({ inputTokens: 10, outputTokens: 5 });
+    expect(readUsage({ promptTokens: 3, completionTokens: 2 })).toEqual({ inputTokens: 3, outputTokens: 2 });
+    expect(readUsage(undefined)).toEqual({ inputTokens: 0, outputTokens: 0 });
+  });
+
+  it("counts diff lines and formats tokens", () => {
+    expect(diffStats("--- a\n+++ b\n@@\n+x\n+y\n-z\n same")).toEqual({ added: 2, removed: 1 });
+    expect(formatTokens(1530)).toBe("1.5k");
+  });
+});
+
+describe("undo", () => {
+  it("restores modified files and removes created ones", () => {
+    const root = tempWorkspace();
+    fs.writeFileSync(path.join(root, "keep.txt"), "original");
+    const config = { ...defaultAgentConfig(), codebasePath: root };
+    const tracker = new ActionTracker();
+    const ex = new ToolExecutor(tracker, config);
+
+    ex.modifyFile("keep.txt", "changed");
+    ex.createFile("new.txt", "hello");
+    for (const a of tracker.getPendingMutations()) tracker.updateStatus(a.id, "approved", true);
+    ex.applyApprovedFromTracker();
+    expect(fs.readFileSync(path.join(root, "keep.txt"), "utf8")).toBe("changed");
+    expect(fs.existsSync(path.join(root, "new.txt"))).toBe(true);
+
+    const { restored, errors } = ex.undoLastApply();
+    expect(errors).toEqual([]);
+    expect(restored.sort()).toEqual(["keep.txt", "new.txt"]);
+    expect(fs.readFileSync(path.join(root, "keep.txt"), "utf8")).toBe("original");
+    expect(fs.existsSync(path.join(root, "new.txt"))).toBe(false);
+  });
+});
+
+describe("model fallback", () => {
+  const fake = (id: string, impl: () => Promise<unknown>) =>
+    ({ modelId: id, doGenerate: impl, doStream: impl }) as any;
+
+  it("falls back on rate limits", async () => {
+    const m = fallback([
+      fake("cloud", async () => {
+        throw Object.assign(new Error("slow down"), { statusCode: 429 });
+      }),
+      fake("local", async () => "ok"),
+    ]);
+    expect(await m.doGenerate({} as any)).toBe("ok" as any);
+  });
+
+  it("does not hide configuration errors behind the fallback", async () => {
+    let localCalled = false;
+    const m = fallback([
+      fake("cloud", async () => {
+        throw Object.assign(new Error("model decommissioned"), { statusCode: 400 });
+      }),
+      fake("local", async () => {
+        localCalled = true;
+        return "ok";
+      }),
+    ]);
+    await expect(m.doGenerate({} as any)).rejects.toThrow("model decommissioned");
+    expect(localCalled).toBe(false);
+  });
+});

@@ -5,28 +5,48 @@ export interface Spinner {
   update(label: string): void;
   stop(finalMessage?: string): void;
   addListener(fn: (label: string) => void): () => void;
+  /** Suppress all output (used by `--print` so stdout stays clean for pipes). */
+  setSilent(silent: boolean): void;
+  setHint(hint: string): void;
+  readonly active: boolean;
 }
 
 const frames = ["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"];
 
 export function createSpinner(): Spinner {
-  const isTTY = process.stdout.isTTY;
+  const isTTY = Boolean(process.stdout.isTTY);
   let interval: ReturnType<typeof setInterval> | null = null;
   let startTime = 0;
   let currentLabel = "";
   let frameIndex = 0;
+  let silent = false;
+  let hint = "";
   const listeners = new Set<(label: string) => void>();
 
   function render() {
-    if (!isTTY) return;
+    if (!isTTY || silent) return;
     const elapsed = Math.floor((Date.now() - startTime) / 1000);
     const frame = frames[frameIndex];
-    const timeStr = elapsed > 0 ? chalk.dim(` (${elapsed}s)`) : "";
-    process.stdout.write(`\r\x1b[K${chalk.cyan(frame)} ${currentLabel}${timeStr}`);
+    const meta = [elapsed > 0 ? `${elapsed}s` : "", hint].filter(Boolean).join(" · ");
+    const timeStr = meta ? chalk.dim(` (${meta})`) : "";
+    process.stdout.write(`\r\x1b[K  ${chalk.hex("#ac9cc1")(frame)} ${currentLabel}${timeStr}`);
     frameIndex = (frameIndex + 1) % frames.length;
   }
 
+  function logLine(label: string) {
+    if (!silent) process.stderr.write(`${chalk.cyan("▶")} ${label}\n`);
+  }
+
   return {
+    get active() {
+      return interval !== null;
+    },
+    setSilent(value: boolean) {
+      silent = value;
+    },
+    setHint(value: string) {
+      hint = value;
+    },
     addListener(fn: (label: string) => void) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -36,7 +56,7 @@ export function createSpinner(): Spinner {
       startTime = Date.now();
       listeners.forEach((l) => l(label));
       if (!isTTY) {
-        console.log(chalk.cyan("▶"), label);
+        logLine(label);
         return;
       }
       if (interval) clearInterval(interval);
@@ -45,24 +65,19 @@ export function createSpinner(): Spinner {
       interval = setInterval(render, 80);
     },
     update(label: string) {
-      if (!isTTY && label !== currentLabel) {
-        console.log(chalk.cyan("▶"), label);
-      }
+      if (!isTTY && label !== currentLabel) logLine(label);
       currentLabel = label;
       listeners.forEach((l) => l(label));
-      if (isTTY) render();
+      if (isTTY && interval) render();
     },
     stop(finalMessage?: string) {
+      const wasActive = interval !== null;
       if (interval) {
         clearInterval(interval);
         interval = null;
       }
-      if (isTTY) {
-        process.stdout.write("\r\x1b[K"); // clear the line
-      }
-      if (finalMessage) {
-        console.log(finalMessage);
-      }
+      if (isTTY && wasActive && !silent) process.stdout.write("\r\x1b[K");
+      if (finalMessage && !silent) console.log(finalMessage);
     },
   };
 }

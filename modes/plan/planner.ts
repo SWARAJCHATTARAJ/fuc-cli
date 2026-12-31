@@ -33,6 +33,7 @@ const planSchema = z.object({
 });
 
 import { globalSpinner } from "../../tui/spinner.ts";
+import { formatTokens, readUsage, theme } from "../../tui/render.ts";
 
 async function withSpinner<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
   globalSpinner.update(label);
@@ -57,34 +58,38 @@ function readOnlyTools(executor: ToolExecutor) {
     list_files: tool({
       description: "List files and directories under a path.",
       inputSchema: z.object({
-        path: z.string(),
-        recursive: z.boolean().optional().default(false),
+        path: z.string().nullish().describe("Directory, relative to root (default: .)"),
+        recursive: z.boolean().nullish(),
       }),
       execute: async ({ path: p, recursive }) =>
-        withSpinner("Listing files…", () => executor.listFiles(p, recursive)),
+        withSpinner("Listing files…", () => executor.listFiles(p || ".", Boolean(recursive))),
     }),
 
     search_files: tool({
       description:
         'Find files matching a glob pattern (e.g. "*.ts", "**/*.md"). Optional content substring filter.',
       inputSchema: z.object({
-        root: z.string().describe("Directory to search, relative to root"),
+        root: z.string().nullish().describe("Directory to search, relative to root (default: .)"),
+        path: z.string().nullish().describe("Alias of root"),
         pattern: z
           .string()
-          .describe("Glob-like pattern using * and ** (forward slashes)"),
-        content_contains: z.string().optional(),
+          .nullish()
+          .describe("Glob-like pattern using * and ** (forward slashes), default **/*"),
+        content_contains: z.string().nullish(),
       }),
-      execute: async ({ root, pattern, content_contains }) =>
-        withSpinner("Searching…", () => executor.searchFiles(root, pattern, content_contains)),
+      execute: async ({ root, path: alias, pattern, content_contains }) =>
+        withSpinner("Searching…", () =>
+          executor.searchFiles(root || alias || ".", pattern || "**/*", content_contains ?? undefined),
+        ),
     }),
 
     analyze_codebase: tool({
       description:
         "Summarize structure: file counts, size, extensions. Read-only.",
       inputSchema: z.object({
-        path: z.string().default("."),
+        path: z.string().nullish(),
       }),
-      execute: async ({ path: p }) => withSpinner("Analyzing codebase…", () => executor.analyzeCodebase(p)),
+      execute: async ({ path: p }) => withSpinner("Analyzing codebase…", () => executor.analyzeCodebase(p || ".")),
     }),
 
     list_skills: tool({
@@ -151,7 +156,7 @@ function toPlan(goal: string, rawOutput: unknown): Plan {
   return { goal, researchSummary: validated.researchSummary, steps };
 }
 
-export async function generatePlan(goal: string) {
+export async function generatePlan(goal: string, opts: { embedded?: boolean } = {}) {
   const config = defaultAgentConfig();
   const tracker = new ActionTracker();
   const executor = new ToolExecutor(tracker, config);
@@ -166,8 +171,8 @@ export async function generatePlan(goal: string) {
 
   const tools = { ...readOnlyTools(executor) , ...(hasWeb ? createWebTools(tracker) : {}) };
 
-  intro(chalk.bgMagenta.black(" 🧭 Plan Mode "));
-  globalSpinner.start("Researching & drafting a plan...");
+  if (!opts.embedded) intro(chalk.bgMagenta.black(" 🧭 Plan Mode "));
+  globalSpinner.start("Researching the codebase & drafting a plan…");
 
   try {
     const request = {
@@ -189,23 +194,20 @@ export async function generatePlan(goal: string) {
           output: Output.object({ schema: planSchema }),
         });
 
-    globalSpinner.stop();
-    for await (const chunk of result.textStream) {
-      process.stdout.write(chalk.gray(chunk));
+    // Drain the stream; the raw JSON plan is noise, printPlan() shows it nicely.
+    for await (const _chunk of result.textStream) {
+      // consume
     }
-    console.log("\n");
+    globalSpinner.stop();
 
     try {
-      const usage = await (result as any).usage;
-      if (usage) {
-        const prompt = usage.promptTokens ?? 0;
-        const comp = usage.completionTokens ?? 0;
-        const total = usage.totalTokens ?? (prompt + comp);
-        if (total > 0) {
-          console.log(chalk.dim(`\n  📊 Token Consumption ─ Prompt: ${prompt} | Completion: ${comp} | Total: ${total}\n`));
-        }
+      const usage = readUsage(await result.totalUsage);
+      if (usage.inputTokens + usage.outputTokens > 0) {
+        console.log(theme.dim(`  ↑ ${formatTokens(usage.inputTokens)} in · ↓ ${formatTokens(usage.outputTokens)} out\n`));
       }
-    } catch (e) {}
+    } catch {
+      // usage is informational only
+    }
 
     const rawOutput = usesGroq
       ? parsePlanText(await result.text)

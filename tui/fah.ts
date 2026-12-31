@@ -1,57 +1,18 @@
-import { select, isCancel, confirm, intro, outro, note } from "@clack/prompts";
+import { select, isCancel, intro, outro } from "@clack/prompts";
 import chalk from "chalk"
-import figlet from "figlet";
-import { resolve } from "path";
-import { runCliMode } from "../modes/cli";
+import { printBanner } from "./banner.ts";
+import { startSession } from "../modes/session/repl.ts";
 import { runTelegramMode } from "../modes/telegram";
 
-const BANNER_FONT = 'ANSI Shadow';
-const SHADOW = chalk.hex('#37359e');
-const FACE = chalk.hex('#ac9cc1').bold;
-
-function printBannerWithShadow(ascii: string) {
-  const bannerLines = ascii.replace(/\s+$/, '').split('\n');
-  const maxLen = Math.max(...bannerLines.map((l) => l.length), 0);
-  const rowWidth = maxLen + 2;
-
-  for (const line of bannerLines) {
-    console.log(SHADOW(('  ' + line).padEnd(rowWidth)));
-  }
-  process.stdout.write(`\x1b[${bannerLines.length}A`);
-  for (const line of bannerLines) {
-    console.log(FACE(line.padEnd(rowWidth)));
-  }
-  console.log();
-}
-
+/** Legacy `fuc-code fah` launcher: pick terminal or Telegram. */
 export async function runWakeup() {
-    let ascii:string;
-    try {
-        ascii = figlet.textSync("fuccode" , {font:BANNER_FONT})
-    } catch (error) {
-        ascii = figlet.textSync("fuccode" , {font:"Standard"})
-    }
-
-    printBannerWithShadow(ascii)
+    printBanner();
     intro(chalk.bgHex('#ac9cc1').black(' FUC-CLI Engine '));
-
-    const workspacePath = resolve(process.cwd());
-    note(workspacePath, 'Current Workspace');
-
-    const useWorkspace = await confirm({
-        message: "Use this folder as the workspace?",
-        initialValue: true
-    });
-
-    if (isCancel(useWorkspace) || !useWorkspace) {
-        outro(chalk.dim('Goodbye.'));
-        process.exit(0);
-    }
 
     const mode = await select({
         message:"Where would you like to run the agent?",
         options:[
-            {value:"cli" , label:"💻 Terminal (Local)"},
+            {value:"cli" , label:"💻 Terminal (Local)", hint: "interactive session"},
             {value:"telegram" , label:"📱 Telegram (Remote)"},
             {value:"exit" , label:"🚪 Exit"}
         ]
@@ -63,7 +24,7 @@ export async function runWakeup() {
     }
 
     if(mode === "cli"){
-        await runCliMode()
+        await startSession({ showBanner: false })
     }
     else if(mode === "telegram"){
         await runTelegramMode()

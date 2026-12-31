@@ -4,15 +4,86 @@ A local coding agent with a Telegram interface. It reads your workspace, works w
 
 Built on Bun and TypeScript, using the Vercel AI SDK for the agent loop and Telegraf for Telegram.
 
+## Install
+
+**Windows (PowerShell)**
+```powershell
+irm https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/install.ps1 | iex
+```
+
+**macOS / Linux**
+```bash
+curl -fsSL https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/install.sh | sh
+```
+
+**Or with npm** (Node.js 20+)
+```bash
+npm install -g fuc-code
+```
+
+Then open any project folder and run:
+
+```bash
+fuc-code
+```
+
+The first launch opens a 30-second setup: pick a provider, paste your API key (masked), and choose a model from the provider's live list. Settings are saved to `~/.fuc/.env`, so `fuc-code` (or just `fuc`) works in every folder. A free [OpenRouter key](https://openrouter.ai/keys) is the easiest way to start.
+
+### Developing
+
+```bash
+bun install
+bun run start        # run from source
+bun test             # tests
+bun run build        # bundle to dist/cli.js (what npm ships)
+```
+
+Releasing: bump `version` in `package.json`, then push a matching tag (`git tag v0.3.0 && git push --tags`). The GitHub Actions workflow tests, publishes to npm (needs the `NPM_TOKEN` repository secret), and attaches standalone binaries to the GitHub Release.
+
 ## What it does
 
-- **Terminal launcher** with Ask, Plan, and Agent modes featuring a highly polished, Vercel-style TUI (`@clack/prompts`).
-- **Telegram bot** that mirrors the same workflows from your phone with a mobile-optimized UI (numbered grids, markdown code block diffs).
-- **Cloud-to-Local Auto Fallback**: If your cloud provider (like Groq) hits a rate limit or goes offline, the CLI will seamlessly and silently failover to your local offline model to finish the task.
-- **Human approval gate** before any file, folder, or shell mutation is applied.
-- **Live status & Token Tracking** — a terminal spinner with elapsed time, streamed output, and a visual **Token Consumption Tracker** at the end of every task so you can easily monitor your API limits.
-- **Telegram sessions expire on their own** after 15 minutes of inactivity, and can be cancelled explicitly with `/cancel`.
-- **Optional web research** through Firecrawl, when configured (automatically clipped to protect against massive token usage).
+- **Chat-style session.** Run `fuc-code` in any project and type what you want. The conversation keeps context between turns.
+- **Three modes:** `agent` (edits code), `plan` (step-by-step plan you pick from, then executes), `ask` (read-only Q&A). Switch with `/agent`, `/plan`, `/ask`.
+- **Nothing changes without you.** Every file edit is staged, summarized (`+12 -3`), and shown as a colored diff before it's written. Shell commands get their own confirmation.
+- **`/undo`** reverts the last applied change set.
+- **`@file` mentions** attach files or folders straight into your message.
+- **`!command`** runs a shell command yourself and shares the output with the AI (e.g. `!npm test`, then "fix the failures").
+- **Project memory:** `AGENTS.md` (also `FUC.md`, `CLAUDE.md`, `.cursorrules`) is loaded automatically. `/init` writes one for your project.
+- **Scriptable:** `fuc-code -p "..."` prints an answer and exits; stdin is attached, so `git diff | fuc-code -p "write a commit message"` works.
+- **Providers:** OpenCode Zen, OpenRouter, Groq, NVIDIA NIM, Zhipu, or a local model (llama.cpp, llamafile, Ollama). Switch live with `/provider` and `/model`.
+- **Smart failover:** if the cloud provider is rate-limited or down, it switches to your local model and tells you. Config errors (bad key, retired model) are reported clearly instead of being hidden.
+- **Ctrl+C stops the current task** without quitting. Press it twice to exit.
+- **Token usage** after every turn, with session totals in `/cost`.
+- **Telegram bot** (`fuc-code telegram`) to drive the agent from your phone.
+
+## Usage
+
+```bash
+fuc-code                                   # interactive session
+fuc-code "add input validation to signup"  # start with a request
+fuc-code -m ask "where is auth handled?"   # start in ask mode
+fuc-code -p "explain @src/index.ts"        # print answer and exit
+git diff | fuc-code -p "write a commit message"
+fuc-code --provider opencode --model big-pickle
+fuc-code -y                                # auto-approve file edits (shell still asks)
+fuc-code setup | doctor | init | telegram
+```
+
+### In-session commands
+
+| Command | What it does |
+|---|---|
+| `/help` | all commands and shortcuts (`/` alone opens a picker) |
+| `/agent` `/plan` `/ask` | switch mode, or `/ask <question>` once |
+| `/model [id]` `/provider` | change model or provider for this session |
+| `/setup` | change provider, key, and model (saved) |
+| `/init` | generate `AGENTS.md` for this project |
+| `/undo` | revert the last applied changes |
+| `/clear` | start a fresh conversation |
+| `/cost` | tokens and time used this session |
+| `/yes` | toggle auto-approve for file edits |
+| `/shell` | toggle whether the agent may propose shell commands |
+| `/memory` `/doctor` `/exit` | project memory, config check, quit |
 
 ## How a request flows
 
@@ -45,12 +116,7 @@ Reads and diagnostic commands happen immediately. Anything that mutates your wor
 
 **Telegram** — same three modes, driven through chat instead of a terminal.
 
-## Setup
-
-```bash
-bun install
-bun run index.ts --help
-```
+## Configuration
 
 ### Environment variables
 
@@ -59,18 +125,22 @@ The project supports three interchangeable AI providers:
 - **groq**: Groq's own hardware-hosted models. Great for speed and has a separate free tier.
 - **local**: A self-hosted GGUF model via llama.cpp's `llama-server`. Runs entirely offline once loaded. Great for privacy, offline use, and no rate limits, though model quality depends on your hardware.
 
-Copy `.env.example` to `.env` and fill in what you need. Ensure only one `AI_PROVIDER` is active at a time:
+`fuc-code setup` handles this for you. To configure by hand, copy `.env.example` to `.env`. Config is read in this order (first wins): real environment variables, `./.env` in the current project, the install folder's `.env`, then `~/.fuc/.env`.
 
 | Variable | Required for | Notes |
 |---|---|---|
-| `AI_PROVIDER` | everything model-backed | `openrouter`, `groq`, or `local` (default: `openrouter`) |
+| `AI_PROVIDER` | everything model-backed | `opencode`, `openrouter`, `groq`, `nvidia`, `zhipu`, or `local` (default: `openrouter`) |
+| `OPENCODE_API_KEY` | OpenCode Zen | required when `AI_PROVIDER=opencode` |
+| `OPENCODE_DEFAULT_MODEL` | OpenCode Zen | optional; defaults to `big-pickle` |
 | `OPENROUTER_API_KEY` | OpenRouter | required when `AI_PROVIDER=openrouter` |
 | `OPENROUTER_DEFAULT_MODEL` | OpenRouter | optional; code permits `openrouter/free` or any model ID ending in `:free` |
 | `GROQ_API_KEY` | Groq | required when `AI_PROVIDER=groq` |
-| `GROQ_DEFAULT_MODEL` | Groq | optional; defaults to `llama-3.1-70b-versatile` |
+| `GROQ_DEFAULT_MODEL` | Groq | optional; defaults to `openai/gpt-oss-20b` |
 | `LOCAL_MODEL_BASE_URL` | Local | optional; defaults to `http://127.0.0.1:8080/v1` |
 | `LOCAL_MODEL_NAME` | Local | optional |
 | `LOCAL_MODEL_API_KEY` | Local | optional |
+| `LOCAL_SERVER_EXE` / `LOCAL_MODEL_FILE` | Local | optional; lets fuc-code start a llamafile server automatically |
+| `FUC_LOCAL_FALLBACK` | — | `0` disables cloud → local failover |
 | `FIRECRAWL_API_KEY` | web research | only needed if you want the agent to search or crawl the web |
 | `TELEGRAM_BOT_TOKEN` | Telegram mode | from BotFather |
 | `TELEGRAM_OWNER_ID` | Telegram mode | the only chat ID allowed to use the bot |
@@ -81,14 +151,6 @@ Copy `.env.example` to `.env` and fill in what you need. Ensure only one `AI_PRO
 | `FUC_MAX_FILES` | — | optional; max files processed during traversal, default 5000 |
 
 Never commit your real `.env`. Only `.env.example` with placeholder values belongs in the repo.
-
-## Running it
-
-```bash
-fuc-code fah
-```
-
-This opens the launcher, where you pick terminal or Telegram, then a mode.
 
 ## Permission model
 
@@ -102,16 +164,19 @@ The agent can read your workspace freely. It cannot write, delete, or run shell 
 
 This is an early-stage project under active work. Current state, honestly:
 
-- **There's no automated test suite yet wired into `bun test`.** Individual bugs have been verified with one-off scripts during development, but there's no standing regression suite. Read the source for anything you're about to rely on, and consider this a priority before depending on this in a workflow that matters.
+- **The test suite is small.** `bun test` covers path containment, the shell gate, planning, undo, `@file` mentions, and failover, but not the interactive UI.
+- **`/undo` restores files only.** Shell commands the agent ran are not reverted.
 - **Terminal and Telegram run separate agent implementations.** Telegram doesn't share `modes/agent/orchestrator.ts` with the terminal, it spins up its own `ToolLoopAgent` instance in `modes/telegram/agent-run.ts`. Both are currently correct, but a fix applied to one path isn't guaranteed to apply to the other. Keep this in mind if you're patching agent behavior, check both paths.
 - **Web fetch and Firecrawl results are not yet treated as untrusted content.** There's no SSRF protection (blocking private/internal addresses), response size limiting, or an explicit instruction telling the model not to treat scraped page content as commands. Be cautious with web research enabled against content you don't control.
 
 ## Project layout
 
 ```
-index.ts                Commander entry point: fuc-code fah
-tui/                     terminal launcher, rendering, and spinner
-ai/                       OpenRouter model configuration
+index.ts                 CLI entry point (session, -p, setup, doctor, init, telegram)
+core/                    config loading, AGENTS.md memory, @file mentions
+modes/session/           interactive session, slash commands, print mode
+tui/                     banner, setup wizard, rendering, spinner
+ai/                      providers, model config, failover, error messages
 modes/cli.ts             terminal sub-mode menu
 modes/agent/             agent tools, staging, approval, diff view
 modes/ask/                read-only Q&A

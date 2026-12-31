@@ -31,6 +31,8 @@ function isProbablyTextFile(filePath: string): boolean {
 
 export class ToolExecutor {
   private overlay = new Map<string, string>();
+  /** Snapshot of files touched by the most recent apply, for /undo. */
+  private lastBackup: { abs: string; rel: string; existed: boolean; content?: Buffer }[] = [];
   private deleted = new Set<string>();
   private readonly norm = (rel: string) =>
     path.posix.normalize(rel.split(path.sep).join("/")).replace(/^\.\//, "");
@@ -530,6 +532,17 @@ export class ToolExecutor {
     const lastByPath = new Map<string, ActionLog>();
     for (const a of fileOps) lastByPath.set(this.norm(a.path), a);
 
+    this.lastBackup = [];
+    for (const p of lastByPath.keys()) {
+      try {
+        const abs = this.resolveSafe(p);
+        const existed = fs.existsSync(abs) && fs.statSync(abs).isFile();
+        this.lastBackup.push({ abs, rel: p, existed, content: existed ? fs.readFileSync(abs) : undefined });
+      } catch {
+        // resolveSafe failures are reported below when the write is attempted.
+      }
+    }
+
     for (const [p, a] of lastByPath) {
       try {
         if (a.type === "file_delete")
@@ -566,6 +579,28 @@ export class ToolExecutor {
     }
 
     return { errors, appliedCount };
+  }
+
+  /** Paths that the last apply changed and that /undo would restore. */
+  undoablePaths(): string[] {
+    return this.lastBackup.map((b) => b.rel);
+  }
+
+  /** Restore files touched by the last apply. Shell side effects are not reverted. */
+  undoLastApply(): { restored: string[]; errors: string[] } {
+    const restored: string[] = [];
+    const errors: string[] = [];
+    for (const b of this.lastBackup) {
+      try {
+        if (b.existed) fs.writeFileSync(b.abs, b.content!);
+        else fs.rmSync(b.abs, { force: true });
+        restored.push(b.rel);
+      } catch (e) {
+        errors.push(`${b.rel}: ${String(e)}`);
+      }
+    }
+    this.lastBackup = [];
+    return { restored, errors };
   }
 
   clearStaging():void{

@@ -1,0 +1,59 @@
+# Push a tag like v0.3.0 to publish to npm and attach standalone binaries to a GitHub Release.
+# Requires the repository secret NPM_TOKEN (an npm "Automation" access token).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun test
+
+  npm:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: bun install --frozen-lockfile
+      - name: Check tag matches package.json version
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: bun run build
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  binaries:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - { bun: bun-linux-x64, name: fuc-code-linux-x64 }
+          - { bun: bun-linux-arm64, name: fuc-code-linux-arm64 }
+          - { bun: bun-darwin-x64, name: fuc-code-darwin-x64 }
+          - { bun: bun-darwin-arm64, name: fuc-code-darwin-arm64 }
+          - { bun: bun-windows-x64, name: fuc-code-windows-x64.exe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun build index.ts --compile --minify --target=${{ matrix.target.bun }} --outfile dist/${{ matrix.target.name }}
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ matrix.target.name }}
+          generate_release_notes: true

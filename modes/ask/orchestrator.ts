@@ -21,7 +21,7 @@ async function withSpinner<T>(label: string, fn: () => T | Promise<T>): Promise<
   }
 }
 
-function createAskTools(executor: ToolExecutor) {
+export function createAskTools(executor: ToolExecutor) {
   return {
     read_file: tool({
       description:
@@ -35,34 +35,38 @@ function createAskTools(executor: ToolExecutor) {
     list_files: tool({
       description: "List files and directories under a path.",
       inputSchema: z.object({
-        path: z.string(),
-        recursive: z.boolean().optional().default(false),
+        path: z.string().nullish().describe("Directory, relative to root (default: .)"),
+        recursive: z.boolean().nullish(),
       }),
       execute: async ({ path: p, recursive }) =>
-        withSpinner("Listing files…", () => executor.listFiles(p, recursive)),
+        withSpinner("Listing files…", () => executor.listFiles(p || ".", Boolean(recursive))),
     }),
 
     search_files: tool({
       description:
         'Find files matching a glob pattern (e.g. "*.ts", "**/*.md"). Optional content substring filter.',
       inputSchema: z.object({
-        root: z.string().describe("Directory to search, relative to root"),
+        root: z.string().nullish().describe("Directory to search, relative to root (default: .)"),
+        path: z.string().nullish().describe("Alias of root"),
         pattern: z
           .string()
-          .describe("Glob-like pattern using * and ** (forward slashes)"),
-        content_contains: z.string().optional(),
+          .nullish()
+          .describe("Glob-like pattern using * and ** (forward slashes), default **/*"),
+        content_contains: z.string().nullish(),
       }),
-      execute: async ({ root, pattern, content_contains }) =>
-        withSpinner("Searching…", () => executor.searchFiles(root, pattern, content_contains)),
+      execute: async ({ root, path: alias, pattern, content_contains }) =>
+        withSpinner("Searching…", () =>
+          executor.searchFiles(root || alias || ".", pattern || "**/*", content_contains ?? undefined),
+        ),
     }),
 
     analyze_codebase: tool({
       description:
         "Summarize structure: file counts, size, extensions. Read-only.",
       inputSchema: z.object({
-        path: z.string().default("."),
+        path: z.string().nullish(),
       }),
-      execute: async ({ path: p }) => withSpinner("Analyzing codebase…", () => executor.analyzeCodebase(p)),
+      execute: async ({ path: p }) => withSpinner("Analyzing codebase…", () => executor.analyzeCodebase(p || ".")),
     }),
 
     list_skills: tool({

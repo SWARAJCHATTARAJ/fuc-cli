@@ -5,6 +5,9 @@ import {
   getModelValidationError,
   parseAIProvider,
 } from "../ai/ai.config.ts";
+import { PROVIDERS } from "../ai/providers.ts";
+import { loadProjectMemory } from "../core/context.ts";
+import { GLOBAL_ENV_PATH } from "../core/env.ts";
 
 type CheckLevel = "pass" | "warning" | "failure";
 
@@ -42,8 +45,8 @@ export function runDoctor(): boolean {
     );
   }
 
-  const bunVersion = (process.versions as { bun?: string }).bun ?? "unknown";
-  add("Bun runtime", "pass", `Bun ${bunVersion}.`);
+  const bunVersion = (process.versions as { bun?: string }).bun;
+  add("Runtime", "pass", bunVersion ? `Bun ${bunVersion}.` : `Node ${process.versions.node}.`);
 
   const provider = parseAIProvider();
   add(
@@ -51,31 +54,49 @@ export function runDoctor(): boolean {
     provider ? "pass" : "failure",
     provider
       ? `Using ${provider}.`
-      : "AI_PROVIDER must be 'openrouter', 'groq', or 'local'.",
+      : `AI_PROVIDER must be one of: ${Object.keys(PROVIDERS).join(", ")}.`,
   );
 
   if (provider) {
-    if (provider !== "local") {
-      const isGroq = provider === "groq";
-      const apiKeyName = isGroq ? "GROQ_API_KEY" : "OPENROUTER_API_KEY";
-      const apiKeyPresent = Boolean(process.env[apiKeyName]?.trim());
+    const info = PROVIDERS[provider];
+    if (info.keyEnv) {
+      const apiKeyPresent = Boolean(process.env[info.keyEnv]?.trim());
       add(
-        `${isGroq ? "Groq" : "OpenRouter"} API key`,
+        `${info.label} API key`,
         apiKeyPresent ? "pass" : "failure",
         apiKeyPresent
           ? "Configured (value hidden)."
-          : `Missing. Agent, Ask, and Plan modes require ${apiKeyName}.`,
+          : `Missing ${info.keyEnv}. Run \`fuc-code setup\`.`,
       );
+    } else {
+      add("Local server", "pass", process.env.LOCAL_MODEL_BASE_URL || "http://127.0.0.1:8080/v1");
     }
 
     const modelId = getConfiguredModel(provider);
     const modelError = getModelValidationError(provider, modelId);
-    add(
-      `${provider === "groq" ? "Groq" : provider === "local" ? "Local" : "OpenRouter"} model`,
-      modelError ? "failure" : "pass",
-      modelError ? modelError : `Using ${modelId}.`,
-    );
+    add(`${info.label} model`, modelError ? "failure" : "pass", modelError ? modelError : `Using ${modelId}.`);
   }
+
+  const memory = loadProjectMemory(process.cwd());
+  add(
+    "Project instructions",
+    memory.files.length ? "pass" : "warning",
+    memory.files.length ? memory.files.join(", ") : "Optional. Run `fuc-code init` to create AGENTS.md.",
+  );
+
+  add(
+    "Agent shell commands",
+    process.env.FUC_ALLOW_SHELL === "1" ? "pass" : "warning",
+    process.env.FUC_ALLOW_SHELL === "1"
+      ? "Enabled (every mutating command still needs approval)."
+      : "Off. Enable with /shell in a session or FUC_ALLOW_SHELL=1.",
+  );
+
+  add(
+    "Global config",
+    fs.existsSync(GLOBAL_ENV_PATH) ? "pass" : "warning",
+    fs.existsSync(GLOBAL_ENV_PATH) ? GLOBAL_ENV_PATH : "Not created yet. Run `fuc-code setup`.",
+  );
 
   const firecrawlPresent = Boolean(process.env.FIRECRAWL_API_KEY?.trim());
   add(

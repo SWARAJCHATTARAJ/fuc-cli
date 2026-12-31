@@ -1,3 +1,5 @@
+import { PROVIDERS, type AIProvider } from "./providers.ts";
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
@@ -24,15 +26,19 @@ function formatResetTime(value: string | undefined): string | undefined {
 }
 
 function providerLabel(): string {
-  const provider = process.env.AI_PROVIDER?.trim().toLowerCase();
-  if (provider === "groq") return "Groq";
-  if (provider === "openrouter" || !provider) return "OpenRouter";
-  return "AI provider";
+  const id = (process.env.AI_PROVIDER?.trim().toLowerCase() || "openrouter") as AIProvider;
+  return PROVIDERS[id]?.label ?? "AI provider";
 }
 
 export function getAIErrorMessage(error: unknown): string | undefined {
   const record = asRecord(error);
   if (!record) return undefined;
+
+  // RetryError wraps the real cause; report that instead of "Failed after N attempts".
+  if (record.lastError && record.lastError !== error) {
+    const inner = getAIErrorMessage(record.lastError);
+    if (inner) return inner;
+  }
 
   const provider = providerLabel();
   
@@ -44,6 +50,15 @@ export function getAIErrorMessage(error: unknown): string | undefined {
      if (message.includes("timeout") || message.includes("Timeout")) {
          return `${provider} API request timed out. Please try again.`;
      }
+  }
+
+  const rawMessage = `${typeof record.message === "string" ? record.message : ""} ${typeof record.responseBody === "string" ? record.responseBody : ""}`;
+  if (/FreeUsageLimitError|FreeTierError|Free usage limit/i.test(rawMessage)) {
+    return "OpenCode Zen's free models only work inside the OpenCode app. Pick a paid Zen model with /model (needs credits), or switch to a free provider with /provider (OpenRouter's :free models or Groq).";
+  }
+
+  if (typeof record.message === "string" && record.message.includes("Run `fuc-code setup`")) {
+      return record.message;
   }
 
   if (typeof record.message === "string" && (record.message.includes("ECONNREFUSED") || record.message.includes("fetch failed"))) {
@@ -61,11 +76,18 @@ export function getAIErrorMessage(error: unknown): string | undefined {
         getHeader(record.responseHeaders, "x-ratelimit-reset-requests") ??
         getHeader(record.responseHeaders, "retry-after"),
     );
-    return `${provider} quota is exhausted.${reset ? ` Try again after ${reset}.` : " Try again later or use another provider/model."}`;
+    const wait = message.match(/try again in (\d[\dhms.]*[hms])/i)?.[1];
+    const scope = /per day|RPD|TPD/i.test(message) ? "daily" : /per minute|TPM|RPM/i.test(message) ? "per-minute" : "";
+    const when = wait ? ` Try again in ${wait}` : reset ? ` Try again after ${reset}` : " Try again later";
+    return `${provider} ${scope ? scope + " " : ""}rate limit reached.${when}, or switch with /model or /provider.`;
+  }
+
+  if ((statusCode === 400 || statusCode === 404) && /decommission|deprecat|not found|does not exist|no endpoints|invalid model/i.test(message)) {
+    return `${provider} can't use this model: ${message.split(". ")[0]}. Pick another with /model or \`fuc-code setup\`.`;
   }
 
   if (statusCode === 401 || statusCode === 403) {
-    return `${provider} rejected the API key. Check the provider selection and API key in .env.`;
+    return `${provider} rejected the API key. Run \`fuc-code setup\` (or /setup) to enter a new one.`;
   }
 
   return `${provider} rejected the request (HTTP ${statusCode}): ${message}`;
