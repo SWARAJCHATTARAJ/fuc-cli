@@ -25,8 +25,9 @@ function isAbort(error: unknown): boolean {
  * it behind a slow local model just confuses the user.
  */
 function isToolCallGlitch(error: unknown): boolean {
-  const message = String((error as { message?: unknown } | undefined)?.message ?? "");
-  return /tool_use_failed|tool call validation failed|failed to call a function|failed_generation|parsing failed/i.test(message);
+  const record = (error ?? {}) as { message?: unknown; responseBody?: unknown };
+  const text = `${String(record.message ?? "")} ${typeof record.responseBody === "string" ? record.responseBody : ""}`;
+  return /tool_use_failed|tool call validation failed|failed to call a function|failed_generation|parsing failed|parse tool call/i.test(text);
 }
 
 function isTransient(error: unknown): boolean {

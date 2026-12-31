@@ -4,13 +4,46 @@ import { WELCOME } from "./constants";
 import { resolve as pathResolve } from "path";
 import { registerHandlers } from "./handlers";
 
-export async function runTelegramMode() {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const ownerId = process.env.TELEGRAM_OWNER_ID;
+/** Why Telegram mode can't start, or undefined when it's configured. */
+export function telegramConfigError(): string | undefined {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const ownerId = process.env.TELEGRAM_OWNER_ID?.trim();
+  if (!token || !ownerId) {
+    return "Telegram isn't set up. Add TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_ID to ~/.fuc/.env (see the README's Telegram section).";
+  }
+  if (!/^-?\d+$/.test(ownerId)) {
+    return "TELEGRAM_OWNER_ID must be your numeric chat ID (get it from @userinfobot).";
+  }
+  return undefined;
+}
 
-  const bot = new Telegraf(token!);
+/** Runs the bot until Ctrl+C or until the owner declines the workspace. */
+export async function runTelegramMode() {
+  const configError = telegramConfigError();
+  if (configError) {
+    console.log(chalk.red(`  ✗ ${configError}\n`));
+    return;
+  }
+  const token = process.env.TELEGRAM_BOT_TOKEN!.trim();
+  const ownerId = process.env.TELEGRAM_OWNER_ID!.trim();
+
+  const bot = new Telegraf(token);
   const workspacePath = pathResolve(process.cwd());
   let workspaceConfirmed = false;
+
+  let stopBot: () => void = () => {};
+  const stopped = new Promise<void>((resolve) => {
+    stopBot = () => {
+      process.off("SIGINT", stopBot);
+      process.off("SIGTERM", stopBot);
+      try {
+        bot.stop("SIGINT");
+      } catch {
+        // Already stopped.
+      }
+      resolve();
+    };
+  });
 
   bot.action('ws_confirm', async (ctx) => {
     if (ctx.chat?.id.toString() !== ownerId) return ctx.answerCbQuery();
@@ -24,7 +57,9 @@ export async function runTelegramMode() {
     if (ctx.chat?.id.toString() !== ownerId) return ctx.answerCbQuery();
     await ctx.editMessageText(`❌ Workspace declined: \`${workspacePath}\``, { parse_mode: "Markdown" });
     await ctx.answerCbQuery('Declined!');
-    process.exit(0);
+    console.log(chalk.yellow("Workspace declined in Telegram. Bot stopped.\n"));
+    // Let Telegraf finish this update before stopping polling.
+    setImmediate(stopBot);
   });
 
   bot.use(async (ctx, next) => {
@@ -43,9 +78,9 @@ export async function runTelegramMode() {
   registerHandlers(bot);
 
   await bot.telegram.sendMessage(
-    ownerId!, 
-    `Workspace: \`${workspacePath}\`\n\nUse this folder as the workspace?`, 
-    { 
+    ownerId,
+    `Workspace: \`${workspacePath}\`\n\nUse this folder as the workspace?`,
+    {
       parse_mode: "Markdown",
       reply_markup: {
         inline_keyboard: [
@@ -59,15 +94,13 @@ export async function runTelegramMode() {
   );
   console.log(chalk.green("Sent workspace confirmation to Telegram.\n"));
 
-  bot.launch();
+  process.on("SIGINT", stopBot);
+  process.on("SIGTERM", stopBot);
+  bot.launch().catch((error) => {
+    console.log(chalk.red(`  ✗ Telegram bot stopped: ${(error as Error)?.message ?? error}\n`));
+    stopBot();
+  });
   console.log(chalk.green("Telegram bot is running. Press Ctrl+C to stop.\n"));
 
-  await new Promise<void>((resolve) => {
-    const stop = () => {
-      bot.stop("SIGINT");
-      resolve();
-    };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-  });
+  await stopped;
 }

@@ -137,6 +137,33 @@ describe("model fallback", () => {
     await expect(m.doGenerate({} as any)).rejects.toThrow("model decommissioned");
     expect(localCalled).toBe(false);
   });
+
+  it("retries Groq tool-call JSON parse failures on the same model", async () => {
+    let calls = 0;
+    const m = fallback([
+      fake("groq", async () => {
+        calls++;
+        if (calls < 2) {
+          throw Object.assign(new Error("Failed to parse tool call arguments as JSON"), { statusCode: 400 });
+        }
+        return "ok";
+      }),
+    ]);
+    expect(await m.doGenerate({} as any)).toBe("ok" as any);
+    expect(calls).toBe(2);
+  });
+});
+
+describe("nested CLI hint", () => {
+  it("catches shell commands typed at the session prompt", async () => {
+    const { nestedCliHint } = await import("../modes/session/repl.ts");
+    expect(nestedCliHint("fuc-code telegram")).toContain("/telegram");
+    expect(nestedCliHint("npx fuc-code doctor")).toContain("/doctor");
+    expect(nestedCliHint("fuc-code")).toContain("already inside");
+    expect(nestedCliHint("fuc-code telegram mode crashes when the token is empty, fix it")).toBeUndefined();
+    expect(nestedCliHint("fuc-codebase cleanup")).toBeUndefined();
+    expect(nestedCliHint("add a login page")).toBeUndefined();
+  });
 });
 
 describe("markdown stream", () => {

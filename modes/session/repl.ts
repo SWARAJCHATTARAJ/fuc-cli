@@ -376,6 +376,22 @@ const commands: Command[] = [
     run: async () => void runDoctor(),
   },
   {
+    name: "telegram",
+    help: "Run the Telegram bot here until ctrl+c, then come back",
+    run: async () => {
+      // Loaded on demand so telegraf doesn't slow down session startup.
+      const { runTelegramMode, telegramConfigError } = await import("../telegram/index.ts");
+      const problem = telegramConfigError();
+      if (problem) {
+        console.log(theme.warn(`  ${problem}\n`));
+        return;
+      }
+      console.log(theme.dim("  Starting the Telegram bot. The terminal session is paused until you press ctrl+c.\n"));
+      await runTelegramMode();
+      console.log(theme.ok("  ✓ Telegram bot stopped. Back in your session.\n"));
+    },
+  },
+  {
     name: "exit",
     aliases: ["quit", "q"],
     help: "Leave fuc-code",
@@ -385,6 +401,22 @@ const commands: Command[] = [
 
 function findCommand(name: string): Command | undefined {
   return commands.find((c) => c.name === name || c.aliases?.includes(name));
+}
+
+/**
+ * People often type a shell command like `fuc-code telegram` at the session
+ * prompt. Point them at the slash command instead of sending it to the model.
+ */
+export function nestedCliHint(input: string): string | undefined {
+  const words = input.trim().split(/\s+/);
+  if (words[0]?.toLowerCase() === "npx") words.shift();
+  // Only bare commands like `fuc-code telegram`; a sentence that mentions
+  // fuc-code is a real request for the model.
+  if (words[0]?.toLowerCase() !== "fuc-code" || words.length > 3) return undefined;
+  const sub = words[1]?.toLowerCase();
+  const slash: Record<string, string> = { telegram: "telegram", setup: "setup", login: "setup", doctor: "doctor", init: "init", fah: "telegram" };
+  if (sub && slash[sub]) return `You're already inside fuc-code. Use /${slash[sub]} instead.`;
+  return "You're already inside fuc-code. Type your request directly, or /help for commands.";
 }
 
 function switchMode(s: SessionState, mode: Mode): void {
@@ -495,6 +527,12 @@ export async function startSession(opts: SessionOptions = {}): Promise<void> {
 
     if (input.startsWith("!")) {
       runUserShell(s, input.slice(1).trim());
+      continue;
+    }
+
+    const cliHint = nestedCliHint(input);
+    if (cliHint) {
+      console.log(theme.warn(`  ${cliHint}\n`));
       continue;
     }
 

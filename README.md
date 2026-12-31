@@ -146,6 +146,7 @@ Type these inside a session:
 | `/shell` | Toggle whether the agent may suggest shell commands |
 | `/memory` | Show which project instruction files are loaded |
 | `/doctor` | Check your setup |
+| `/telegram` | Run the Telegram bot until ctrl+c, then return to the session |
 | `/exit` | Quit |
 
 From your normal terminal:
@@ -225,7 +226,9 @@ fuc-code reads settings in this order, and the first one found wins:
    TELEGRAM_BOT_TOKEN=123456:your-token
    TELEGRAM_OWNER_ID=your-chat-id
    ```
-4. In your project folder, run `fuc-code telegram`, then open your bot in Telegram and confirm the workspace.
+4. In your project folder, run `fuc-code telegram` (or type `/telegram` inside a session), then open your bot in Telegram and confirm the workspace.
+
+In the chat, use `/ask <question>`, `/agent <task>`, `/plan <goal>` and `/cancel`. Agent changes wait for you to tap **Accept** before anything is written.
 
 Only your chat ID can use the bot. Sessions end after 15 minutes of inactivity, or send `/cancel`.
 
