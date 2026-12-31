@@ -40,8 +40,8 @@
     "build": "bun build index.ts --target=node --format=esm --minify --outfile dist/cli.js",
     "build:bin": "bun build index.ts --compile --minify --outfile dist/fuc-code",
     "typecheck": "bunx -p typescript@5.9 tsc --noEmit -p .",
-    "test": "bun test",
-    "prepublishOnly": "bun test && bun run build"
+    "test": "bun test tests/",
+    "prepublishOnly": "bun test tests/ && bun run build"
   },
   "devDependencies": {
     "@ai-sdk/openai-compatible": "^3.0.31",
