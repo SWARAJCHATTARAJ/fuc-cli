@@ -82,10 +82,14 @@ export function createAgentTools(executor: ToolExecutor) {
           .describe("Glob-like pattern using * and ** (forward slashes), default **/*"),
         content_contains: z.string().nullish(),
       }),
-      execute: async ({ root, path: alias, pattern, content_contains }) =>
-        withSpinner("Searching…", () =>
-          executor.searchFiles(root || alias || ".", pattern || "**/*", content_contains ?? undefined),
-        ),
+      execute: async ({ root, path: alias, pattern, content_contains }) => {
+        if (!pattern?.trim() && !content_contains?.trim()) {
+          return "search_files needs a glob pattern (e.g. \"**/*.ts\") or content_contains. To see a folder, use list_files. Files attached in the user's message are already in context.";
+        }
+        return withSpinner("Searching…", () =>
+          executor.searchFiles(root || alias || ".", pattern?.trim() || "**/*", content_contains ?? undefined),
+        );
+      },
     }),
 
     analyze_codebase: tool({

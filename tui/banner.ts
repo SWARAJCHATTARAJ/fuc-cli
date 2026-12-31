@@ -15,8 +15,9 @@ const BANNER = [
 
 export function printBanner(): void {
   const width = Math.max(...BANNER.map((l) => l.length)) + 2;
-  if ((process.stdout.columns || 80) < width + 2 || !process.stdout.isTTY) {
-    console.log("\n" + FACE("  fuc-code") + "\n");
+  if (process.env.FUC_NO_BANNER === "1" || (process.stdout.columns || 80) < width + 2 || !process.stdout.isTTY) {
+    // The welcome box already carries the name; just leave breathing room.
+    console.log();
     return;
   }
   // Draw the shadow offset by two columns, then the face on top of it.

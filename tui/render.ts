@@ -124,3 +124,56 @@ export function rule(label = ""): string {
   const text = label ? ` ${label} ` : "";
   return theme.dim("  " + text + "─".repeat(Math.max(0, width - text.length)));
 }
+
+function inlineMarkdown(line: string): string {
+  return line
+    .replace(/`([^`]+)`/g, (_, code: string) => theme.accent(code))
+    .replace(/\*\*([^*]+)\*\*/g, (_, bold: string) => chalk.bold(bold))
+    .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\*)/g, (_, pre: string, em: string) => pre + chalk.italic(em))
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, (_, text: string, url: string) => `${text} ${theme.dim(`(${url})`)}`);
+}
+
+/**
+ * Streams assistant markdown to the terminal one completed line at a time, so
+ * replies stay live but headings, lists, code and emphasis are formatted.
+ */
+export function createMarkdownStream(write: (s: string) => void) {
+  let buffer = "";
+  let inFence = false;
+
+  const renderLine = (line: string): string => {
+    const fence = line.match(/^\s*```(\S*)/);
+    if (fence) {
+      inFence = !inFence;
+      return inFence ? theme.dim(`  ┌─ ${fence[1] || "code"}`) : theme.dim("  └─");
+    }
+    if (inFence) return theme.dim("  │ ") + chalk.hex("#e2e8f0")(line);
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) return theme.brandBold(inlineMarkdown(heading[2]!));
+    const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
+    if (bullet) return `${bullet[1]}${theme.brand("•")} ${inlineMarkdown(bullet[2]!)}`;
+    const numbered = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
+    if (numbered) return `${numbered[1]}${theme.brand(numbered[2] + ".")} ${inlineMarkdown(numbered[3]!)}`;
+    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) return rule();
+    if (/^\s*>\s?/.test(line)) return theme.dim("│ ") + chalk.italic(inlineMarkdown(line.replace(/^\s*>\s?/, "")));
+    return inlineMarkdown(line);
+  };
+
+  return {
+    push(text: string): void {
+      buffer += text;
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        write(renderLine(buffer.slice(0, nl).replace(/\r$/, "")) + "\n");
+        buffer = buffer.slice(nl + 1);
+      }
+    },
+    /** Flush a trailing partial line. Returns true if anything was written. */
+    end(): boolean {
+      if (!buffer) return false;
+      write(renderLine(buffer) + "\n");
+      buffer = "";
+      return true;
+    },
+  };
+}

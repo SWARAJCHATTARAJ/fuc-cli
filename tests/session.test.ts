@@ -138,3 +138,42 @@ describe("model fallback", () => {
     expect(localCalled).toBe(false);
   });
 });
+
+describe("markdown stream", () => {
+  const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+  it("formats headings, bullets, inline code and fences line by line", async () => {
+    const { createMarkdownStream } = await import("../tui/render.ts");
+    let out = "";
+    const md = createMarkdownStream((s) => (out += s));
+    md.push("## Changes\n- edit `cart.ts` with **care**\n```ts\nconst a = 1;\n```\nTail");
+    expect(strip(out)).toBe("Changes\n• edit cart.ts with care\n  ┌─ ts\n  │ const a = 1;\n  └─\n");
+    expect(md.end()).toBe(true);
+    expect(strip(out).endsWith("Tail\n")).toBe(true);
+  });
+});
+
+describe("failover notice", () => {
+  it("only announces when the fallback actually answers", async () => {
+    const { fallback, onModelFallback } = await import("../ai/ai.config.ts");
+    const seen: string[] = [];
+    const off = onModelFallback(({ to }) => seen.push(to));
+    const rateLimited = async () => {
+      throw Object.assign(new Error("slow down"), { statusCode: 429 });
+    };
+    const broken = fallback([
+      { modelId: "cloud", doGenerate: rateLimited, doStream: rateLimited } as any,
+      { modelId: "local", doGenerate: rateLimited, doStream: rateLimited } as any,
+    ]);
+    await expect(broken.doGenerate({} as any)).rejects.toThrow("slow down");
+    expect(seen).toEqual([]);
+
+    const working = fallback([
+      { modelId: "cloud", doGenerate: rateLimited, doStream: rateLimited } as any,
+      { modelId: "local", doGenerate: async () => "ok", doStream: async () => "ok" } as any,
+    ]);
+    await working.doGenerate({} as any);
+    expect(seen).toEqual(["local"]);
+    off();
+  });
+});

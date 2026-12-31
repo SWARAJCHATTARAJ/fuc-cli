@@ -23,8 +23,8 @@
   "bugs": "https://github.com/swarajchattaraj/fuc-cli/issues",
   "type": "module",
   "bin": {
-    "fuc-code": "dist/cli.js",
-    "fuc": "dist/cli.js"
+    "fuc-code": "dist/index.js",
+    "fuc": "dist/index.js"
   },
   "files": [
     "dist",
@@ -37,7 +37,7 @@
   "scripts": {
     "start": "bun run index.ts",
     "dev": "bun --watch run index.ts",
-    "build": "bun build index.ts --target=node --format=esm --minify --outfile dist/cli.js",
+    "build": "bun -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && bun build index.ts --target=node --format=esm --minify --splitting --outdir dist",
     "build:bin": "bun build index.ts --compile --minify --outfile dist/fuc-code",
     "typecheck": "bunx -p typescript@5.9 tsc --noEmit -p .",
     "test": "bun test tests/",

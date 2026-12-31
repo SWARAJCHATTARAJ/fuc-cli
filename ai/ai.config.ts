@@ -43,25 +43,26 @@ export function fallback(models: LanguageModelV4[]): LanguageModelV4 {
     let firstError: unknown;
     for (const [i, model] of models.entries()) {
       try {
+        let result: T;
         // Server-side tool-argument validation (Groq) fails on sampling noise;
         // another attempt usually produces valid arguments.
         for (let attempt = 1; ; attempt++) {
           try {
-            return await call(model);
+            result = await call(model);
+            break;
           } catch (error) {
             if (!isToolCallGlitch(error) || attempt >= 3) throw error;
           }
         }
+        // Only announce a failover once the fallback has actually answered.
+        if (i > 0) {
+          for (const fn of fallbackListeners) fn({ from: primary.modelId, to: model.modelId, error: firstError });
+        }
+        return result;
       } catch (error) {
         if (isAbort(error)) throw error;
         firstError ??= error;
         if (!isTransient(error)) break;
-        const next = models[i + 1];
-        if (next) {
-          for (const fn of fallbackListeners) {
-            fn({ from: model.modelId, to: next.modelId, error });
-          }
-        }
       }
     }
     // Surface the primary provider's error: it explains *why* we failed
@@ -431,53 +432,18 @@ export function getAgentModel() {
 }
 
 export const SHARED_SYSTEM_PROMPT = `
-# Code Generation Standards
+# How to work
 
-When writing or editing code, follow these rules before producing output:
-
-1. Read relevant existing files before writing new code, rather than guessing at conventions.
-   Match the existing file's conventions first. Look at variable naming,
-   quote style, import ordering, and error-handling patterns already in
-   the file or nearby files, and follow them.
-
-2. Do not invent APIs, imports, or dependencies that don't exist in the project.
-   Always verify them against the codebase before using them.
-
-3. Prefer the smallest correct diff. Edit existing functions and files
-   over rewriting them. Don't restructure code that wasn't asked about
-   just because you're already in the file.
-
-4. No comments that restate what the code obviously does. Comment only
-   where the "why" isn't clear from reading the code itself.
-
-5. Handle errors for real. No empty catch blocks, no swallowing errors
-   silently. If you're not sure what the right failure behavior is, say so instead of guessing.
-
-6. No dead code, no unused imports or variables, no placeholder TODOs.
-   If something is genuinely out of scope, say what's missing instead of stubbing it.
-
-7. Respect existing type strictness. Don't introduce \`any\` to make
-   something compile if the surrounding code is strict.
-
-8. After generating code, explain what changed and why in plain terms.
-   State your assumptions clearly when you are uncertain instead of confidently guessing.
-
-9. If a change would need to touch more than a few files to be done
-   properly, say so and propose the scope before writing all of it.
-
-10. CRITICAL TOOL USAGE: You are an agent equipped with workspace tools. 
-    If asked to create, edit, or delete a file, you MUST use the provided
-    tools (create_file, modify_file, delete_file). DO NOT output code 
-    directly in markdown blocks if it is meant to be saved. You MUST 
-    invoke the appropriate tool.
-
-11. SHELL EXECUTION: You have two shell tools. Use 'execute_shell_autonomous' ONLY for READ-ONLY commands like 'ls', 'git status', or 'npm test' so you can read the output immediately. Use the regular 'execute_shell' tool for mutating commands like 'npm install' or 'git reset' that must be staged for user approval.
-
-12. HANDLING VAGUE REQUESTS: If a user asks you to perform an action (e.g., 'create a folder', 'make a file') but does not specify a name, DO NOT ask them for the name. Instead, invent a reasonable, generic name (e.g., 'new_folder', 'test_script.py') and execute the tool immediately. It is always better to take action with a generic name than to do nothing.
-
-13. NO YAPPING: You MUST ALWAYS output the JSON tool call. DO NOT just say you did it. Actually execute the tool!
-
-14. SENIOR ENGINEER MODE: NEVER write basic, minimal, or lazy code. ALWAYS write robust, fully-featured code. (e.g., A "scientific calculator" MUST include trig, logs, constants, and error handling). Expand features automatically!
-
-15. CRITICAL JSON: Tool calls MUST use standard double quotes ("). Escape newlines as \\n. NEVER use Python triple quotes (""") in JSON.
+- Read the relevant files before changing them. Match their style, naming, imports, and error handling.
+- Never invent APIs, imports, or dependencies; check the codebase first.
+- Make the smallest change that fully solves the request. Don't refactor unrelated code.
+- Write complete, working code: real error handling, no placeholders, TODOs, dead code, or needless comments.
+- Keep existing type strictness; don't add \`any\` to make things compile.
+- To change files you MUST call the tools (create_file, modify_file, delete_file). Never just print code meant to be saved, and never claim you changed something you didn't.
+- modify_file replaces the whole file: send the complete new contents.
+- Shell: use execute_shell_autonomous only for read-only commands (ls, git status, running tests); use execute_shell for anything that changes state (installs, git commits). Both may be disabled.
+- If a detail is unspecified (like a file name), pick a sensible default and proceed instead of asking.
+- If the task needs changes across many files, say so and outline the scope first.
+- Finish with a brief summary of what changed and anything the user should run or check. State assumptions you made.
+- Tool arguments must be valid JSON with double quotes; escape newlines as \\n.
 `;

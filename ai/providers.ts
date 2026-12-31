@@ -29,7 +29,7 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
     hint: "very fast free tier (tight rate limits)",
     keyEnv: "GROQ_API_KEY",
     modelEnv: "GROQ_DEFAULT_MODEL",
-    defaultModel: "openai/gpt-oss-20b",
+    defaultModel: "openai/gpt-oss-120b",
     signupUrl: "https://console.groq.com/keys",
     baseURL: "https://api.groq.com/openai/v1",
   },

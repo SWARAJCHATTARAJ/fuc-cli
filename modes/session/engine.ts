@@ -10,7 +10,7 @@ import { createAskTools } from "../ask/orchestrator.ts";
 import { createWebTools } from "../plan/web-tools.ts";
 import { defaultAgentConfig, type AgentConfig } from "../agent/types.ts";
 import { globalSpinner } from "../../tui/spinner.ts";
-import { formatToolCall, readUsage, theme, type Usage } from "../../tui/render.ts";
+import { createMarkdownStream, formatToolCall, readUsage, theme, type Usage } from "../../tui/render.ts";
 import { loadProjectMemory } from "../../core/context.ts";
 
 export type Mode = "agent" | "ask" | "plan";
@@ -53,6 +53,7 @@ const MODE_PROMPTS: Record<Mode, string> = {
     "You are fuc-code, an autonomous coding agent working in the user's terminal.",
     "Investigate with read-only tools, then make changes with the file tools.",
     "All file and shell mutations are staged and shown to the user for approval after you finish, so stage everything needed in one go.",
+    "Be efficient: files attached in the message (<file> blocks) are already in context, so don't read or search for them again. Once your changes are staged, stop and summarize; the user reviews the diff. Don't re-verify with extra searches or listings.",
     "Finish with a short summary: what you changed, and anything the user should run or check.",
   ].join("\n"),
   ask: [
@@ -131,12 +132,18 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
     warnedFallback = true;
     globalSpinner.stop();
     const reason = (error as { statusCode?: number })?.statusCode === 429 ? "rate-limited" : "unavailable";
-    process.stderr.write(theme.warn(`  ⚠ ${from} is ${reason}, switching to ${to}\n`));
+    process.stderr.write(theme.warn(`  ⚠ ${from} is ${reason}; answered with ${to}\n`));
     globalSpinner.start("Thinking…");
   });
 
   let text = "";
   let atLineStart = true;
+  // Pretty-print for people; raw text for --print so pipes get clean markdown.
+  const md = opts.quiet ? undefined : createMarkdownStream(write);
+  const emit = (t: string) => (md ? md.push(t) : write(t));
+  const flush = () => {
+    if (md?.end()) atLineStart = true;
+  };
   let aborted = false;
   globalSpinner.setHint(opts.quiet ? "" : "ctrl+c to stop");
   globalSpinner.start("Thinking…");
@@ -161,13 +168,14 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
           if (!part.text) break;
           globalSpinner.stop();
           if (!text && !opts.quiet) write("\n");
-          write(part.text);
+          emit(part.text);
           text += part.text;
-          atLineStart = part.text.endsWith("\n");
+          atLineStart = md ? true : part.text.endsWith("\n");
           break;
         }
         case "tool-call": {
           globalSpinner.stop();
+          flush();
           if (!opts.quiet) {
             if (!atLineStart) write("\n");
             console.log(formatToolCall(part.toolName, part.input));
@@ -185,6 +193,7 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
           break;
         }
         case "finish-step": {
+          flush();
           // Never let the spinner's carriage return overwrite a partial line of text.
           if (!atLineStart) {
             write("\n");
@@ -204,6 +213,7 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
     }
 
     globalSpinner.stop();
+    flush();
     if (!atLineStart) write("\n");
 
     const [responseMessages, usage] = aborted

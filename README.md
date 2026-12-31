@@ -1,28 +1,24 @@
 # fuc-code
 
+[![npm](https://img.shields.io/npm/v/fuc-code?color=ac9cc1&label=npm)](https://www.npmjs.com/package/fuc-code)
+[![license](https://img.shields.io/badge/license-MIT-ac9cc1)](LICENSE)
+![status](https://img.shields.io/badge/status-beta-fcd34d)
+
 **An AI coding agent for your terminal.** Ask it to build, fix, or explain code in plain English. It reads your project, proposes changes, and **nothing is written until you approve it**.
 
-Works with free models (OpenRouter, Groq), paid ones (OpenCode Zen, NVIDIA, Zhipu), or a model running on your own computer.
+Free to use: bring your own API key from a free provider (OpenRouter, Groq), a paid one (OpenCode Zen, NVIDIA, Zhipu), or run a model on your own computer.
 
-```text
-◆  agent  my-app
-│  add input validation to the signup form
+<p align="center">
+  <img src="https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/docs/demo.svg" alt="fuc-code adding a discount option to a function, showing the diff, and applying it after approval" width="800">
+</p>
 
-  ⏺ Read    src/routes/signup.ts
-  ⏺ Search  src **/*.ts
-  ⏺ Edit    src/routes/signup.ts  48 lines
-
-I added email and password validation to the signup handler…
-
-  Proposed changes
-   ● src/routes/signup.ts (edit)  +18 -2
-
-◆  Apply 1 change?
-│  ● Yes, apply all
-│  ○ Show all diffs first
-│  ○ Review one by one
-│  ○ No, discard
+```bash
+npm install -g fuc-code
+cd your-project
+fuc-code
 ```
+
+> **Beta.** fuc-code works well for everyday coding tasks, but expect some rough edges, especially with free models. Found a bug? [Open an issue](https://github.com/swarajchattaraj/fuc-cli/issues).
 
 ---
 
@@ -205,7 +201,7 @@ fuc-code reads settings in this order, and the first one found wins:
 |---|---|
 | `AI_PROVIDER` | `openrouter`, `groq`, `opencode`, `nvidia`, `zhipu`, or `local` |
 | `OPENROUTER_API_KEY`, `OPENROUTER_DEFAULT_MODEL` | OpenRouter key and model (default `openrouter/free`) |
-| `GROQ_API_KEY`, `GROQ_DEFAULT_MODEL` | Groq key and model (default `openai/gpt-oss-20b`) |
+| `GROQ_API_KEY`, `GROQ_DEFAULT_MODEL` | Groq key and model (default `openai/gpt-oss-120b`) |
 | `OPENCODE_API_KEY`, `OPENCODE_DEFAULT_MODEL` | OpenCode Zen key and model |
 | `NVIDIA_API_KEY`, `NVIDIA_DEFAULT_MODEL` | NVIDIA NIM key and model |
 | `ZHIPU_API_KEY`, `ZHIPU_DEFAULT_MODEL` | Zhipu key and model |
@@ -218,6 +214,7 @@ fuc-code reads settings in this order, and the first one found wins:
 | `FUC_MAX_DEPTH`, `FUC_MAX_FILES` | Folder search limits (defaults 10 and 5000) |
 | `SKILLS_DIRS` | Extra folders containing `SKILL.md` files, separated by `;` |
 | `FUC_NO_UPDATE_CHECK` | `1` turns off the "update available" notice |
+| `FUC_NO_BANNER` | `1` shows a compact header instead of the big logo |
 
 ## Telegram (control it from your phone)
 
