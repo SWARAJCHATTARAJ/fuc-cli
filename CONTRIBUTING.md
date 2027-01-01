@@ -66,14 +66,14 @@ tests/                 bun tests
 - **Bug fix?** Add a test in `tests/` that fails before your fix.
 - Keep pull requests focused: one fix or feature each, with no unrelated reformatting.
 - **Everything that changes the user's files must go through staging and approval.** Don't add tools that write directly.
-- Both the terminal (`modes/session/`) and Telegram (`modes/telegram/agent-run.ts`) build their own agent loop. If you change agent behaviour, check both.
+- The terminal session and Telegram share one set of instructions and tools (`modes/session/engine.ts`: `buildInstructions`, `createModeTools`). Change agent behaviour there, not per surface.
 - The npm build is a single bundled file. Avoid dependencies that read files from their own package folder at runtime (fonts, templates); they break when bundled.
 
 ## Known limitations
 
 - The tests don't cover the interactive UI.
 - `/undo` restores files only, not the effects of shell commands.
-- Web results (`FIRECRAWL_API_KEY`) are not yet treated as untrusted. There's no SSRF protection, so be careful with web research on content you don't control.
+- Network tools go through `core/net-guard.ts`: only public http(s) addresses (every redirect is checked), capped response size, and web content is wrapped in `<untrusted_web_content>` with a prompt rule not to follow instructions in it. Keep new network tools on the same path.
 - Free-tier providers (especially Groq) sometimes produce malformed tool calls. fuc-code retries these, but heavy use can still hit errors or rate limits.
 
 ## Releasing

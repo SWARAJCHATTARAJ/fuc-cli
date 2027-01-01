@@ -8,6 +8,10 @@ export interface ProviderInfo {
   modelEnv: string;
   defaultModel: string;
   signupUrl?: string;
+  /** Step-by-step instructions the setup wizard shows for getting a key. */
+  keySteps?: string[];
+  /** URL that answers 401/403 for a bad key, so setup can check it right away. */
+  keyCheckUrl?: string;
   /** OpenAI-compatible base URL (used for the generic client and the live model list). */
   baseURL?: string;
 }
@@ -21,7 +25,16 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
     modelEnv: "OPENROUTER_DEFAULT_MODEL",
     defaultModel: "openrouter/free",
     signupUrl: "https://openrouter.ai/keys",
+    keySteps: [
+      "1. Sign in at openrouter.ai (Google or GitHub works).",
+      "2. On the Keys page, click Create Key.",
+      "3. Copy the key (it starts with sk-or-) and paste it below.",
+      "",
+      "No credit card needed: fuc-code uses OpenRouter's free models.",
+    ],
     baseURL: "https://openrouter.ai/api/v1",
+    // The model list is public, so check the key itself.
+    keyCheckUrl: "https://openrouter.ai/api/v1/key",
   },
   groq: {
     id: "groq",
@@ -31,7 +44,16 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
     modelEnv: "GROQ_DEFAULT_MODEL",
     defaultModel: "openai/gpt-oss-120b",
     signupUrl: "https://console.groq.com/keys",
+    keySteps: [
+      "1. Sign in at console.groq.com.",
+      "2. On the API Keys page, click Create API Key.",
+      "3. Copy the key (it starts with gsk_) and paste it below.",
+      "   Groq shows it only once.",
+      "",
+      "Free tier: very fast, but with daily limits.",
+    ],
     baseURL: "https://api.groq.com/openai/v1",
+    keyCheckUrl: "https://api.groq.com/openai/v1/models",
   },
   opencode: {
     id: "opencode",
@@ -41,7 +63,16 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
     modelEnv: "OPENCODE_DEFAULT_MODEL",
     defaultModel: "big-pickle",
     signupUrl: "https://opencode.ai/auth",
+    keySteps: [
+      "1. Sign in at opencode.ai.",
+      "2. Add credits, then create an API key in the Zen dashboard.",
+      "3. Copy the key and paste it below.",
+      "",
+      "Zen's free models only work inside the OpenCode app,",
+      "so fuc-code needs a paid Zen model.",
+    ],
     baseURL: "https://opencode.ai/zen/v1",
+    keyCheckUrl: "https://opencode.ai/zen/v1/models",
   },
   nvidia: {
     id: "nvidia",
@@ -51,6 +82,11 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
     modelEnv: "NVIDIA_DEFAULT_MODEL",
     defaultModel: "meta/llama-3.1-70b-instruct",
     signupUrl: "https://build.nvidia.com",
+    keySteps: [
+      "1. Sign in at build.nvidia.com.",
+      "2. Open any model and click Get API Key.",
+      "3. Copy the key (it starts with nvapi-) and paste it below.",
+    ],
     baseURL: "https://integrate.api.nvidia.com/v1",
   },
   zhipu: {
@@ -61,6 +97,11 @@ export const PROVIDERS: Record<AIProvider, ProviderInfo> = {
     modelEnv: "ZHIPU_DEFAULT_MODEL",
     defaultModel: "glm-4",
     signupUrl: "https://open.bigmodel.cn",
+    keySteps: [
+      "1. Sign in at open.bigmodel.cn.",
+      "2. Open the API Keys page and create a key.",
+      "3. Copy the key and paste it below.",
+    ],
   },
   local: {
     id: "local",

@@ -16,6 +16,7 @@ import { ToolExecutor } from "../agent/tool.executor.ts";
 import { defaultAgentConfig } from "../agent/types.ts";
 import type { Plan, PlanStep } from "./types.ts";
 import { createWebTools } from "./web-tools.ts";
+import { UNTRUSTED_WEB_RULE } from "../../core/net-guard.ts";
 
 const planSchema = z.object({
   researchSummary: z.string().optional(),
@@ -124,7 +125,7 @@ const PLAN_INSTRUCTIONS = (
     `Workspace: ${codebase}`,
     "Use read-only tools for codebase/skills research.",
     hasWeb
-      ? "Web tools are available (web_search/web_crawl/fetch_url). Use only when needed."
+      ? `Web tools are available (web_search/web_crawl/fetch_url). Use only when needed. ${UNTRUSTED_WEB_RULE}`
       : "Web tools are unavailable (no FIRECRAWL_API_KEY).",
     requiresJsonText
       ? 'After using tools, respond with only valid JSON in this shape: {"researchSummary":"optional summary","steps":[{"title":"step title","description":"step details","hints":["optional hint"],"complexity":"low"}]}. Do not use Markdown or add text before or after the JSON.'

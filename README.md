@@ -219,13 +219,11 @@ fuc-code reads settings in this order, and the first one found wins:
 
 ## Telegram (control it from your phone)
 
+Each person uses their own bot, and their own keys for the AI provider and Firecrawl.
+
 1. In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the **token** it gives you.
 2. Message [@userinfobot](https://t.me/userinfobot) to get your numeric **chat ID**.
-3. Add both to `~/.fuc/.env`:
-   ```
-   TELEGRAM_BOT_TOKEN=123456:your-token
-   TELEGRAM_OWNER_ID=your-chat-id
-   ```
+3. Run `fuc-code setup`. Under **Optional extras**, pick **Telegram bot** and paste both. The token is checked with Telegram and saved to your `~/.fuc/.env`.
 4. In your project folder, run `fuc-code telegram` (or type `/telegram` inside a session), then open your bot in Telegram and confirm the workspace.
 
 In the chat, use `/ask <question>`, `/agent <task>`, `/plan <goal>` and `/cancel`. Agent changes wait for you to tap **Accept** before anything is written.

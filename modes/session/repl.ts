@@ -11,8 +11,6 @@ import { checkForUpdate } from "../../core/update.ts";
 import pkg from "../../package.json" with { type: "json" };
 import { runDoctor } from "../../diagnostics/doctor.ts";
 import { runApprovalFlow } from "../agent/approval.ts";
-import { generatePlan } from "../plan/planner.ts";
-import { printPlan, selectSteps } from "../plan/selection.ts";
 import { printBanner } from "../../tui/banner.ts";
 import { runSetup } from "../../tui/setup.ts";
 import { formatTokens, formatDuration, theme, usageLine, rule } from "../../tui/render.ts";
@@ -137,6 +135,12 @@ async function runChatTurn(s: SessionState, input: string, mode: Mode = s.mode):
 }
 
 async function runPlanTurn(s: SessionState, goal: string): Promise<void> {
+  // Plan mode pulls in the markdown renderer and syntax highlighter (~1.4 MB),
+  // so load it on first use instead of at startup.
+  const [{ generatePlan }, { printPlan, selectSteps }] = await Promise.all([
+    import("../plan/planner.ts"),
+    import("../plan/selection.ts"),
+  ]);
   let plan;
   try {
     plan = await generatePlan(goal, { embedded: true });

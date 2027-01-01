@@ -151,12 +151,11 @@ async function ensureLocalServerRunning(): Promise<void> {
 
   isStartingServer = true;
   
-  // Legacy defaults keep the original author's setup working; everyone else
-  // sets LOCAL_SERVER_EXE / LOCAL_MODEL_FILE (or runs their own server).
-  const exePath = process.env.LOCAL_SERVER_EXE?.trim() || "D:\\llamafile\\llamafile-0.10.5.exe";
-  const modelPath = process.env.LOCAL_MODEL_FILE?.trim() || "D:\\llamafile\\qwen2.5-coder-7b-instruct-q4_k_m.gguf";
+  // Auto-start only when the user told us where their server and model are.
+  const exePath = process.env.LOCAL_SERVER_EXE?.trim();
+  const modelPath = process.env.LOCAL_MODEL_FILE?.trim();
 
-  if (!existsSync(exePath) || !existsSync(modelPath)) {
+  if (!exePath || !modelPath || !existsSync(exePath) || !existsSync(modelPath)) {
     isStartingServer = false;
     throw new Error(
       `No local model server is running at ${baseURL}. Start one (llama-server, llamafile, Ollama) or set LOCAL_SERVER_EXE and LOCAL_MODEL_FILE so fuc-code can start it for you.`,

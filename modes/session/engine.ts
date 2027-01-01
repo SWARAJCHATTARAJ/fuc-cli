@@ -6,12 +6,12 @@ import { PROVIDERS } from "../../ai/providers.ts";
 import { ActionTracker } from "../agent/action.tracker.ts";
 import { ToolExecutor } from "../agent/tool.executor.ts";
 import { createAgentTools } from "../agent/agent-tool.ts";
-import { createAskTools } from "../ask/orchestrator.ts";
-import { createWebTools } from "../plan/web-tools.ts";
+import { createAskTools } from "../ask/ask-tools.ts";
 import { defaultAgentConfig, type AgentConfig } from "../agent/types.ts";
 import { globalSpinner } from "../../tui/spinner.ts";
 import { createMarkdownStream, formatToolCall, readUsage, theme, type Usage } from "../../tui/render.ts";
 import { loadProjectMemory } from "../../core/context.ts";
+import { UNTRUSTED_WEB_RULE } from "../../core/net-guard.ts";
 
 export type Mode = "agent" | "ask" | "plan";
 
@@ -79,6 +79,7 @@ export function buildInstructions(mode: Mode, config: AgentConfig): string {
     `Workspace root: ${config.codebasePath}`,
     `Platform: ${process.platform}. Today: ${new Date().toISOString().slice(0, 10)}.`,
     shell,
+    process.env.FIRECRAWL_API_KEY ? UNTRUSTED_WEB_RULE : "",
     memory.text,
     mode === "ask" ? "" : SHARED_SYSTEM_PROMPT,
   ]
@@ -86,10 +87,18 @@ export function buildInstructions(mode: Mode, config: AgentConfig): string {
     .join("\n\n");
 }
 
-export function toolsFor(mode: Mode, s: SessionState): ToolSet {
-  const web = process.env.FIRECRAWL_API_KEY ? createWebTools(s.tracker) : {};
-  if (mode === "ask") return { ...createAskTools(s.executor), ...web };
-  return { ...createAgentTools(s.executor), ...web };
+/** The tools for a mode. Shared by the terminal session and the Telegram bot. */
+export async function createModeTools(mode: Mode, executor: ToolExecutor, tracker: ActionTracker): Promise<ToolSet> {
+  // Firecrawl's client is large; only load it for users who set a key.
+  const web = process.env.FIRECRAWL_API_KEY
+    ? (await import("../plan/web-tools.ts")).createWebTools(tracker)
+    : {};
+  if (mode === "ask") return { ...createAskTools(executor), ...web };
+  return { ...createAgentTools(executor), ...web };
+}
+
+export function toolsFor(mode: Mode, s: SessionState): Promise<ToolSet> {
+  return createModeTools(mode, s.executor, s.tracker);
 }
 
 /** Keep history bounded so long sessions don't blow through free-tier limits. */
@@ -153,7 +162,7 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
       model: getAgentModel(),
       stopWhen: stepCountIs(opts.maxSteps ?? (mode === "ask" ? 20 : 40)),
       instructions: buildInstructions(mode, session.config),
-      tools: toolsFor(mode, session),
+      tools: await toolsFor(mode, session),
       messages: opts.messages,
       abortSignal: opts.signal,
       // Short retries only: a long provider retry-after would look like a hang.

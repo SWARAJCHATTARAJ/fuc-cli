@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import Firecrawl from "@mendable/firecrawl-js";
 import type { ActionTracker } from "../agent/action.tracker.ts";
+import { assertPublicUrl, fetchPublic, wrapUntrusted } from "../../core/net-guard.ts";
 
 let client: Firecrawl | null = null;
 
@@ -53,7 +54,7 @@ export function createWebTools(tracker: ActionTracker) {
           status: "executed",
         });
 
-        return clip(out);
+        return wrapUntrusted(`web search: ${query}`, clip(out));
       },
     });
 
@@ -61,6 +62,7 @@ export function createWebTools(tracker: ActionTracker) {
       description: 'Scrape a URL into markdown text.',
       inputSchema: z.object({ url: z.string().url() }),
       execute: async ({ url }) => {
+        await assertPublicUrl(url);
         const doc = await getClient().scrape(url, { formats: ['markdown'] });
         const md = (doc as { markdown?: string }).markdown ?? '';
         tracker.log({
@@ -69,25 +71,29 @@ export function createWebTools(tracker: ActionTracker) {
           details: { after: clip(md), toolName: 'web_crawl' },
           status: 'executed',
         });
-        return clip(md) || '(empty)';
+        return wrapUntrusted(url, clip(md) || '(empty)');
       },
     });
   }
 
   tools.fetch_url = tool({
-    description: 'HTTP GET for a URL. Returns response body.',
+    description: 'HTTP GET for a public http(s) URL. Returns the response body. Local and private network addresses are blocked.',
     inputSchema: z.object({ url: z.string().url() }),
     execute: async ({ url }) => {
-      const r = await fetch(url, { redirect: 'follow' });
-      const body = await r.text();
-      const out = clip(body, 8000);
+      let result: Awaited<ReturnType<typeof fetchPublic>>;
+      try {
+        result = await fetchPublic(url);
+      } catch (error) {
+        return `fetch_url failed: ${(error as Error).message}`;
+      }
+      const out = clip(result.body, 8000);
       tracker.log({
         type: 'code_analysis',
-        path: `fetch:${url}`,
-        details: { after: `HTTP ${r.status}\n\n${out}`, toolName: 'fetch_url' },
+        path: `fetch:${result.url}`,
+        details: { after: `HTTP ${result.status}\n\n${out}`, toolName: 'fetch_url' },
         status: 'executed',
       });
-      return `HTTP ${r.status}\n\n${out}`;
+      return wrapUntrusted(result.url, `HTTP ${result.status}\n\n${out}`);
     },
   });
 

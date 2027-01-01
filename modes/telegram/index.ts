@@ -9,7 +9,7 @@ export function telegramConfigError(): string | undefined {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const ownerId = process.env.TELEGRAM_OWNER_ID?.trim();
   if (!token || !ownerId) {
-    return "Telegram isn't set up. Add TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_ID to ~/.fuc/.env (see the README's Telegram section).";
+    return "Telegram isn't set up yet. Run `fuc-code setup` (or /setup) and pick \"Telegram bot\" under Optional extras.";
   }
   if (!/^-?\d+$/.test(ownerId)) {
     return "TELEGRAM_OWNER_ID must be your numeric chat ID (get it from @userinfobot).";

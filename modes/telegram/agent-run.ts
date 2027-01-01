@@ -1,15 +1,16 @@
-import { tool, ToolLoopAgent, stepCountIs } from "ai";
-import { z } from "zod";
+import { ToolLoopAgent, stepCountIs, type ToolSet } from "ai";
 import { getAgentModel } from "../../ai/ai.config.ts";
 import { ActionTracker } from "../agent/action.tracker.ts";
 import { ToolExecutor } from "../agent/tool.executor.ts";
-import { createAgentTools } from "../agent/agent-tool.ts";
 import { defaultAgentConfig, type AgentConfig } from "../agent/types.ts";
-import { createWebTools } from "../plan/web-tools.ts";
 import type { Plan, PlanStep } from "../plan/types.ts";
+import { buildInstructions, createModeTools, type Mode } from "../session/engine.ts";
 import { replyMd } from "./text.ts";
 import { finishOrApprove } from "./approval-session.ts";
 import { globalSpinner } from "../../tui/spinner.ts";
+
+// Telegram uses the same instructions and tools as the terminal session
+// (session/engine.ts), so behaviour and safety rules stay identical.
 
 function readOnlyConfig(): AgentConfig {
   const c = defaultAgentConfig();
@@ -20,51 +21,13 @@ function readOnlyConfig(): AgentConfig {
   return c;
 }
 
-function agentOptions(config: AgentConfig, maxSteps: number) {
-  return {
+function createAgent(mode: Mode, config: AgentConfig, tools: ToolSet, maxSteps: number) {
+  return new ToolLoopAgent({
     model: getAgentModel(),
     stopWhen: stepCountIs(maxSteps),
-    instructions: `Workspace root: ${config.codebasePath}`,
-  };
-}
-
-function createReadOnlyTools(executor: ToolExecutor) {
-  return {
-    read_file: tool({
-      description: "Read a workspace file (relative path).",
-      inputSchema: z.object({ path: z.string() }),
-      execute: async ({ path: p }) => executor.readFile(p),
-    }),
-    list_files: tool({
-      description: "List files/dirs at a path.",
-      inputSchema: z.object({
-        path: z.string(),
-        recursive: z.boolean().optional().default(false),
-      }),
-      execute: async ({ path: p, recursive }) =>
-        executor.listFiles(p, recursive),
-    }),
-    search_files: tool({
-      description:
-        "Find files matching a glob pattern; optional content filter.",
-      inputSchema: z.object({
-        root: z.string(),
-        pattern: z.string(),
-        content_contains: z.string().optional(),
-      }),
-      execute: async ({ root, pattern, content_contains }) =>
-        executor.searchFiles(root, pattern, content_contains),
-    }),
-    analyze_codebase: tool({
-      description: "Summarize the codebase structure.",
-      inputSchema: z.object({ path: z.string().default(".") }),
-      execute: async ({ path: p }) => executor.analyzeCodebase(p),
-    }),
-  };
-}
-
-function extraWebTools(tracker: ActionTracker) {
-  return process.env.FIRECRAWL_API_KEY ? createWebTools(tracker) : {};
+    instructions: buildInstructions(mode, config),
+    tools,
+  });
 }
 
 async function withTelegramSpinner<T>(ctx: any, initialLabel: string, fn: () => Promise<T>): Promise<T> {
@@ -101,15 +64,11 @@ export async function runAsk(ctx: any, question: string) {
   const config = readOnlyConfig();
   const tracker = new ActionTracker();
   const executor = new ToolExecutor(tracker, config);
-  const tools = { ...createReadOnlyTools(executor), ...extraWebTools(tracker) };
-  const agent = new ToolLoopAgent({
-    ...agentOptions(config, 20),
-    tools,
-  });
+  const agent = createAgent("ask", config, await createModeTools("ask", executor, tracker), 20);
 
   await withTelegramSpinner(ctx, "Researching", async () => {
-    const {text} = await agent.generate({prompt:question});
-    await replyMd(ctx , text || ("no answer"));
+    const { text } = await agent.generate({ prompt: question });
+    await replyMd(ctx, text || "no answer");
   });
 }
 
@@ -117,11 +76,8 @@ export async function runAgent(ctx: any, chatId: number, goal: string) {
   const config = defaultAgentConfig();
   const tracker = new ActionTracker();
   const executor = new ToolExecutor(tracker, config);
-  const tools = createAgentTools(executor);
-  const agent = new ToolLoopAgent({
-    ...agentOptions(config, 40),
-    tools,
-  });
+  const agent = createAgent("agent", config, await createModeTools("agent", executor, tracker), 40);
+
   await withTelegramSpinner(ctx, "Working", async () => {
     const { text } = await agent.generate({ prompt: goal });
     if (text?.trim()) await replyMd(ctx, text.trim());
@@ -138,17 +94,13 @@ export async function runPlanSteps(
   const config = defaultAgentConfig();
   const tracker = new ActionTracker();
   const executor = new ToolExecutor(tracker, config);
-  const tools = { ...createAgentTools(executor), ...extraWebTools(tracker) };
+  const tools = await createModeTools("plan", executor, tracker);
 
   await withTelegramSpinner(ctx, "Executing plan", async () => {
     for (const step of steps) {
       await ctx.reply(`🔧 Executing: *${step.title}*`, { parse_mode: 'Markdown' });
       const prompt = [`Goal: ${plan.goal}`, `Step: ${step.title}`, step.description].join('\n');
-      const agent = new ToolLoopAgent({
-        ...agentOptions(config, 30),
-        tools,
-      });
-      const { text } = await agent.generate({ prompt });
+      const { text } = await createAgent("plan", config, tools, 30).generate({ prompt });
       if (text?.trim()) await replyMd(ctx, text.trim());
     }
   });
