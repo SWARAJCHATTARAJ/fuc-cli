@@ -1,6 +1,6 @@
 {
   "name": "fuc-code",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "An AI coding agent for your terminal. Every change waits for your approval.",
   "keywords": [
     "ai",
