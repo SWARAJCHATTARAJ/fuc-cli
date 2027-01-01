@@ -38,6 +38,10 @@ describe("tool call line", () => {
   it("never shows raw JSON", () => {
     expect(strip(formatToolCall("search_files", { pattern: "*.py" }))).toContain("Search  *.py");
     expect(strip(formatToolCall("list_skills", {}))).not.toContain("{");
+    // Models often send blank strings; those must not leave an empty target.
+    expect(strip(formatToolCall("list_files", { path: "" }))).toMatch(/List\s+\.$/);
+    expect(strip(formatToolCall("search_files", { root: "", pattern: "**/*.py" }))).toMatch(/Search\s+\*\*\/\*\.py$/);
+    expect(strip(formatToolCall("search_files", { root: "src", pattern: "" , content_contains: "TODO" }))).toContain('src "TODO"');
     expect(strip(formatToolCall("edit_file", { path: "a.ts", old_text: "x", new_text: "y\nz" }))).toContain("-1 +2 lines");
   });
 });

@@ -256,3 +256,13 @@ describe("network guard", () => {
     expect(out.match(/<\/untrusted_web_content>/g)?.length).toBe(1);
   });
 });
+
+import { isBroadWorkspace } from "../modes/session/repl.ts";
+import { homedir } from "node:os";
+import nodePath from "node:path";
+
+it("broad workspaces (drive root, home) are flagged; project folders are not", () => {
+  expect(isBroadWorkspace(nodePath.parse(process.cwd()).root)).toBe(true);
+  expect(isBroadWorkspace(homedir())).toBe(true);
+  expect(isBroadWorkspace(process.cwd())).toBe(false);
+});

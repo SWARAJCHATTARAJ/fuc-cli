@@ -15,7 +15,7 @@ const BANNER = [
 
 export function printBanner(): void {
   const width = Math.max(...BANNER.map((l) => l.length)) + 2;
-  if (process.env.FUC_NO_BANNER === "1" || (process.stdout.columns || 80) < width + 2 || !process.stdout.isTTY) {
+  if (process.env.FUC_NO_BANNER === "1" || (process.stdout.columns || 80) < width + 2 || (process.stdout.rows || 40) < 30 || !process.stdout.isTTY) {
     // The welcome box already carries the name; just leave breathing room.
     console.log();
     return;

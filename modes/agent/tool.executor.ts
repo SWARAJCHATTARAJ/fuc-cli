@@ -2,6 +2,15 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
 import { replaceText } from "./text-edit.ts";
+
+/**
+ * Create a folder only if it's missing. Windows refuses mkdir on a drive root
+ * (EPERM, even with recursive: true), which broke saving files when the
+ * workspace was D:\ itself.
+ */
+function ensureDir(dir: string): void {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import type { AgentConfig, ActionLog } from "./types";
@@ -581,7 +590,7 @@ export class ToolExecutor {
       (x) => x.type === "folder_create" && x.status === "approved",
     )) {
       try {
-        fs.mkdirSync(this.resolveSafe(a.path), { recursive: true });
+        ensureDir(this.resolveSafe(a.path));
         appliedCount++;
       } catch (e) {
         errors.push(String(e));
@@ -618,7 +627,7 @@ export class ToolExecutor {
           fs.rmSync(this.resolveSafe(p), { force: true });
         else {
           const target = this.resolveSafe(p);
-          fs.mkdirSync(path.dirname(target), { recursive: true });
+          ensureDir(path.dirname(target));
           fs.writeFileSync(target, a.details.after ?? "", "utf8");
         }
         appliedCount++;

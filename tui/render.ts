@@ -43,19 +43,17 @@ function truncate(s: string, max: number): string {
 export function formatToolCall(toolName: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   const verb = TOOL_VERBS[toolName] ?? toolName;
-  let target: string;
-  if (typeof i.command === "string") target = i.command;
-  else if (typeof i.path === "string") target = i.path;
-  else if (typeof i.root === "string") target = `${i.root} ${i.pattern ?? ""}`;
-  else if (typeof i.pattern === "string") target = i.pattern;
-  else if (typeof i.content_contains === "string") target = `"${i.content_contains}"`;
-  else if (typeof i.query === "string") target = i.query;
-  else if (typeof i.url === "string") target = i.url;
-  else {
-    // Show values, not JSON syntax: {"a":"x","b":2} -> "x 2"
-    const values = Object.values(i).filter((v) => v !== null && v !== undefined && v !== "");
-    target = values.length ? values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ") : ".";
-  }
+  // Models often send "" for optional fields, so treat blank like missing.
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const where = str(i.root) || str(i.path);
+  const what = str(i.pattern) || (str(i.content_contains) ? `"${str(i.content_contains)}"` : "");
+  const searched = what ? [where && where !== "." ? where : "", what].filter(Boolean).join(" ") : "";
+  // Last resort: show values, not JSON syntax: {"a":"x","b":2} -> "x 2"
+  const values = Object.values(i)
+    .filter((v) => v !== null && v !== undefined && v !== "")
+    .map((v) => (typeof v === "string" ? v : JSON.stringify(v)))
+    .join(" ");
+  const target = str(i.command) || searched || where || str(i.query) || str(i.url) || values || ".";
 
   const width = Math.max(30, (process.stdout.columns || 80) - 24);
   let extra = "";

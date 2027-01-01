@@ -32,8 +32,11 @@ export async function runTelegramMode() {
   let workspaceConfirmed = false;
 
   let stopBot: () => void = () => {};
+  let stopping = false;
   const stopped = new Promise<void>((resolve) => {
     stopBot = () => {
+      if (stopping) return;
+      stopping = true;
       process.off("SIGINT", stopBot);
       process.off("SIGTERM", stopBot);
       try {
@@ -97,6 +100,8 @@ export async function runTelegramMode() {
   process.on("SIGINT", stopBot);
   process.on("SIGTERM", stopBot);
   bot.launch().catch((error) => {
+    // Stopping the bot makes its polling loop reject; that's expected, not a crash.
+    if (stopping) return;
     console.log(chalk.red(`  ✗ Telegram bot stopped: ${(error as Error)?.message ?? error}\n`));
     stopBot();
   });

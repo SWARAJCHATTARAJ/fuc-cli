@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { GLOBAL_DIR } from "../../core/env.ts";
 import type { McpDecision } from "../../core/mcp.ts";
@@ -97,10 +98,14 @@ async function settleChanges(s: SessionState): Promise<string | undefined> {
   if (errors.length) {
     note(errors.map((e) => `• ${e}`).join("\n"), theme.err(failLine("Some changes failed")));
   }
-  const undo = s.executor.undoablePaths().length ? theme.dim(" · /undo to revert") : "";
-  console.log(theme.ok(`  ✓ Applied ${appliedCount} change${appliedCount === 1 ? "" : "s"}`) + undo);
-  const win = errors.length ? undefined : winLine();
-  console.log(win ? chalk.bold.hex("#ac9cc1")(`  ${win}`) + "\n" : "");
+  if (appliedCount === 0) {
+    console.log(theme.err("  ✗ Nothing was applied.") + "\n");
+  } else {
+    const undo = s.executor.undoablePaths().length ? theme.dim(" · /undo to revert") : "";
+    console.log(theme.ok(`  ✓ Applied ${appliedCount} change${appliedCount === 1 ? "" : "s"}`) + undo);
+    const win = errors.length ? undefined : winLine();
+    console.log(win ? chalk.bold.hex("#ac9cc1")(`  ${win}`) + "\n" : "");
+  }
 
   return [
     `The user approved and applied ${appliedCount} change(s)`,
@@ -581,27 +586,35 @@ function closest(name: string): string | undefined {
 
 // ── Main loop ───────────────────────────────────────────────────────────────
 
+/** Folder name for headers; a drive root like D:\ has no basename, so show it whole. */
+function folderLabel(p: string): string {
+  return path.basename(p) || p;
+}
+
+/** A whole drive or the home folder gives the agent (and the Telegram bot) far more than one project. */
+export function isBroadWorkspace(p: string): boolean {
+  const resolved = path.resolve(p);
+  const home = homedir();
+  return path.parse(resolved).root === resolved || (home !== "" && path.resolve(home) === resolved);
+}
+
 function printWelcome(s: SessionState): void {
   const mem = loadProjectMemory(s.config.codebasePath);
   const home = process.env.HOME || process.env.USERPROFILE || "";
   const cwd = home && s.config.codebasePath.startsWith(home)
     ? "~" + s.config.codebasePath.slice(home.length)
     : s.config.codebasePath;
-  const rows = [
-    `${theme.dim("folder ")}  ${cwd}`,
-    `${theme.dim("model  ")}  ${describeModel()}`,
-    `${theme.dim("context")}  ${mem.files.length ? mem.files.join(", ") : theme.dim("none · /init creates AGENTS.md")}`,
-    `${theme.dim("shell  ")}  ${process.env.FUC_ALLOW_SHELL === "1" ? "agent may propose commands" : theme.dim("off · /shell to enable")}`,
-  ];
+  const dot = theme.dim("  ·  ");
+  // One line says where we are; extra lines only appear when something needs attention.
+  console.log(`  ${theme.brandBold(`fuc-code v${pkg.version}`)}${dot}${describeModel()}${dot}${cwd}`);
+  if (isBroadWorkspace(s.config.codebasePath)) {
+    console.log(theme.warn("  careful: this is a whole drive or your home folder. Start fuc-code inside a project folder."));
+  }
   const update = checkForUpdate(pkg.version);
-  if (update) rows.push(`${theme.warn("update ")}  ${update} available · npm i -g fuc-code`);
-  note(rows.join("\n"), theme.brandBold(`fuc-code v${pkg.version}`));
-  console.log(
-    theme.dim("  Describe a task, or try ") +
-      theme.accent("/help") + theme.dim(", ") +
-      theme.accent("@file") + theme.dim(", ") +
-      theme.accent("!git status") + "\n",
-  );
+  if (update) console.log(theme.warn(`  update ${update} available · npm i -g fuc-code`));
+  const hints = ["/help", "@file", "!git status"].map((h) => theme.accent(h)).join(theme.dim(", "));
+  const context = mem.files.length ? theme.dim(`  ·  context: ${mem.files.join(", ")}`) : theme.dim("  ·  /init adds project notes");
+  console.log(theme.dim("  Describe a task, or try ") + hints + context);
 }
 
 export interface SessionOptions {
@@ -644,9 +657,11 @@ export async function startSession(opts: SessionOptions = {}): Promise<void> {
       console.log(`${badge(s.mode)} ${input}`);
     } else {
       const task = s.mode === "ask" ? "Ask about your code" : s.mode === "plan" ? "Describe a goal to plan" : "What should we build or fix?";
-      const tips = prompts++ < 3 ? theme.dim("  ·  ↑ history · tab completes · end a line with \\ for more") : "";
+      // Full guidance on the first prompt only; after that the header is just mode + folder.
+      const first = prompts++ === 0;
+      const extra = first ? `  ${theme.dim(task)}${theme.dim("  ·  ↑ history · tab completes · end a line with \\ for more")}` : "";
       const answer = await readInput({
-        header: `${badge(s.mode)} ${theme.dim(path.basename(s.config.codebasePath))}  ${theme.dim(task)}${tips}`,
+        header: `${badge(s.mode)} ${theme.dim(folderLabel(s.config.codebasePath))}${extra}`,
         commands: commands.flatMap((c) => [c.name, ...(c.aliases ?? [])]),
         root: s.config.codebasePath,
       });
