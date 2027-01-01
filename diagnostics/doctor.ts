@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { MCP_CONFIG_PATH, readMcpConfig } from "../core/mcp.ts";
 import chalk from "chalk";
 import {
   getConfiguredModel,
@@ -123,6 +124,19 @@ export function runDoctor(): boolean {
       : telegramLevel === "failure"
         ? "Set both TELEGRAM_BOT_TOKEN and a numeric TELEGRAM_OWNER_ID."
         : "Optional. Set TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_ID to enable it.",
+  );
+
+  // Check the file only; connecting to servers would make doctor slow.
+  const mcp = readMcpConfig();
+  const mcpNames = Object.keys(mcp.servers);
+  add(
+    "MCP servers",
+    mcp.error ? "failure" : mcpNames.length ? "pass" : "warning",
+    mcp.error
+      ? mcp.error
+      : mcpNames.length
+        ? `${mcpNames.join(", ")} (use /mcp in a session to connect and list tools).`
+        : `Optional. Add servers to ${MCP_CONFIG_PATH} to give the agent extra tools.`,
   );
 
   console.log(chalk.bold("\n🩺 fuc-code doctor\n"));

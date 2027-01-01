@@ -90,5 +90,18 @@ export function getAIErrorMessage(error: unknown): string | undefined {
     return `${provider} rejected the API key. Run \`fuc-code setup\` (or /setup) to enter a new one.`;
   }
 
-  return `${provider} rejected the request (HTTP ${statusCode}): ${message}`;
+  if (/tool_use_failed|parse tool call|tool call validation|failed_generation|failed to call a function/i.test(rawMessage)) {
+    return `The model sent a malformed tool call (a known hiccup with some free models). Try again, or switch to a more reliable model with /model.`;
+  }
+
+  if (statusCode === 413 || /context length|context_length|too many tokens|maximum context|request too large/i.test(rawMessage)) {
+    return `The conversation is too long for this model. Run /compact to summarise it, or /clear to start fresh.`;
+  }
+
+  if (statusCode >= 500) {
+    return `${provider} is having trouble right now (HTTP ${statusCode}). Try again in a minute, or switch with /provider.`;
+  }
+
+  const short = message.length > 160 ? message.slice(0, 157) + "…" : message;
+  return `${provider} rejected the request (HTTP ${statusCode}): ${short}`;
 }

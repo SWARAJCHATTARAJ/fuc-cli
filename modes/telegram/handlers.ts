@@ -7,6 +7,7 @@ import { generatePlan } from "../plan/planner";
 import { planKeyboard, planMessage, planSessions, refreshPlanUi, type PlanSession } from "./plan-session";
 import { approvalDiff, approvalSessions, clearApprovalSession } from "./approval-session";
 import { getAIErrorMessage } from "../../ai/errors";
+import { failLine, winLine } from "../../core/voice.ts";
 
 export function registerHandlers(bot: Telegraf) {
   bot.command("start", async (ctx) => {
@@ -25,7 +26,7 @@ export function registerHandlers(bot: Telegraf) {
     await ctx.reply("🔍 Researching your question…");
     runAsk(ctx, q).catch(err => {
       const msg = getAIErrorMessage(err);
-      if (msg) ctx.reply(`❌ ${msg}`);
+      if (msg) ctx.reply(`❌ ${failLine(msg)}`);
       else console.error(err);
     });
   });
@@ -40,7 +41,7 @@ export function registerHandlers(bot: Telegraf) {
     await ctx.reply("🤖 Agent is working on your task…");
     runAgent(ctx, ctx.chat.id, goal).catch(err => {
       const msg = getAIErrorMessage(err);
-      if (msg) ctx.reply(`❌ ${msg}`);
+      if (msg) ctx.reply(`❌ ${failLine(msg)}`);
       else console.error(err);
     });
   });
@@ -63,7 +64,7 @@ export function registerHandlers(bot: Telegraf) {
          planSessions.set(ctx.chat.id, session);
     })().catch(err => {
       const msg = getAIErrorMessage(err);
-      if (msg) ctx.reply(`❌ ${msg}`);
+      if (msg) ctx.reply(`❌ ${failLine(msg)}`);
       else console.error(err);
     });
   });
@@ -116,7 +117,7 @@ export function registerHandlers(bot: Telegraf) {
 
     void runPlanSteps(ctx, ctx.chat!.id, plan, steps).catch(err => {
       const msg = getAIErrorMessage(err);
-      if (msg) ctx.reply(`❌ ${msg}`);
+      if (msg) ctx.reply(`❌ ${failLine(msg)}`);
       else console.error(err);
     });
   });
@@ -166,12 +167,13 @@ export function registerHandlers(bot: Telegraf) {
     clearApprovalSession(ctx.chat!.id);
     
     if (errors.length) {
-      await ctx.editMessageText(`⚠️ Applied ${appliedCount} change(s). Some failed:\n\n${errors.map(e => `• ${e}`).join('\n')}`);
+      await ctx.editMessageText(`⚠️ ${failLine(`Applied ${appliedCount} change(s), but some failed:`)}\n\n${errors.map(e => `• ${e}`).join('\n')}`);
       await ctx.answerCbQuery('Failed!');
       console.error(errors);
     } else {
       s.executor.clearStaging();
-      await ctx.editMessageText('✅ All changes applied.');
+      const win = winLine();
+      await ctx.editMessageText(`✅ All changes applied.${win ? `\n\n${win}` : ""}`);
       await ctx.answerCbQuery('Applied!');
     }
   });

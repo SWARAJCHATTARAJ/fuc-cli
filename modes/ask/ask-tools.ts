@@ -17,11 +17,14 @@ export function createAskTools(executor: ToolExecutor) {
   return {
     read_file: tool({
       description:
-        "Read a text file from the workspace. Use a path relative to the project root.",
+        "Read a text file from the workspace. Large files come back in pages: use offset to continue.",
       inputSchema: z.object({
         path: z.string().describe("Relative file path"),
+        offset: z.number().int().nullish().describe("First line to read, 1-based (default 1)"),
+        limit: z.number().int().nullish().describe("Max lines to return"),
       }),
-      execute: async ({ path: p }) => withSpinner("Reading file…", () => executor.readFile(p)),
+      execute: async ({ path: p, offset, limit }) =>
+        withSpinner("Reading file…", () => executor.readFile(p, offset, limit)),
     }),
 
     list_files: tool({

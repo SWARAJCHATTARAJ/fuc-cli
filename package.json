@@ -60,5 +60,8 @@
     "marked": "^18.0.9",
     "marked-terminal": "^7.3.0",
     "telegraf": "^4.16.3"
+  },
+  "dependencies": {
+    "@ai-sdk/mcp": "2.0.33"
   }
 }

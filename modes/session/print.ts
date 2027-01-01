@@ -3,7 +3,8 @@ import { getAIProvider } from "../../ai/ai.config.ts";
 import { isProviderReady } from "../../ai/providers.ts";
 import { expandMentions } from "../../core/context.ts";
 import { globalSpinner } from "../../tui/spinner.ts";
-import { createSession, streamAgent, type Mode } from "./engine.ts";
+import type { ModelMessage } from "ai";
+import { createSession, looksLikeUnappliedEdit, streamAgent, UNAPPLIED_EDIT_NUDGE, type Mode } from "./engine.ts";
 
 /**
  * Read piped input. If nothing arrives quickly we assume stdin is an idle,
@@ -59,12 +60,17 @@ export async function runPrint(prompt: string, opts: { mode?: Mode; yes?: boolea
 
   globalSpinner.setSilent(true);
   try {
-    const result = await streamAgent({
-      mode,
-      session: s,
-      messages: [{ role: "user", content }],
-      quiet: true,
-    });
+    const first: ModelMessage = { role: "user", content };
+    let result = await streamAgent({ mode, session: s, messages: [first], quiet: true });
+    if (mode === "agent" && looksLikeUnappliedEdit(result.text, s.tracker.getPendingMutations().length)) {
+      process.stderr.write("The model showed code but didn't save it; asking it to apply the change.\n");
+      result = await streamAgent({
+        mode,
+        session: s,
+        messages: [first, ...result.responseMessages, { role: "user", content: UNAPPLIED_EDIT_NUDGE }],
+        quiet: true,
+      });
+    }
 
     const pending = s.tracker.getPendingMutations();
     if (pending.length) {

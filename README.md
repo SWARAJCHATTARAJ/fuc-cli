@@ -147,6 +147,8 @@ Type these inside a session:
 | `/memory` | Show which project instruction files are loaded |
 | `/doctor` | Check your setup |
 | `/telegram` | Run the Telegram bot until ctrl+c, then return to the session |
+| `/compact` | Summarise the conversation so far to free up context (also happens automatically) |
+| `/mcp` | Show connected MCP servers and their tools |
 | `/exit` | Quit |
 
 From your normal terminal:
@@ -216,6 +218,7 @@ fuc-code reads settings in this order, and the first one found wins:
 | `SKILLS_DIRS` | Extra folders containing `SKILL.md` files, separated by `;` |
 | `FUC_NO_UPDATE_CHECK` | `1` turns off the "update available" notice |
 | `FUC_NO_BANNER` | `1` shows a compact header instead of the big logo |
+| `FUC_PLAIN` | `1` turns off the cheeky "Really fuced up" / "You damn good fucer" lines (for work or demos) |
 
 ## Telegram (control it from your phone)
 
@@ -229,6 +232,27 @@ Each person uses their own bot, and their own keys for the AI provider and Firec
 In the chat, use `/ask <question>`, `/agent <task>`, `/plan <goal>` and `/cancel`. Agent changes wait for you to tap **Accept** before anything is written.
 
 Only your chat ID can use the bot. Sessions end after 15 minutes of inactivity, or send `/cancel`.
+
+## MCP servers (extra tools)
+
+fuc-code can use [MCP](https://modelcontextprotocol.io) servers, which give the agent extra tools such as GitHub, databases or a browser. Put them in `~/.fuc/mcp.json`. It's the same format as Claude Desktop and Cursor, so you can copy your config across:
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "your-token" }
+    },
+    "docs": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer your-token" } }
+  }
+}
+```
+
+- MCP tools are used in **agent** mode. Type `/mcp` to see which servers connected and what tools they offer.
+- MCP tools run straight away and can do anything, so fuc-code **asks before each call**: allow once, allow for the rest of the session, or deny. Add `"trust": true` to a server to skip the question.
+- Only your own `~/.fuc/mcp.json` is read. A project folder can't add servers, so a cloned repository can't start programs on your computer.
 
 ## Troubleshooting
 

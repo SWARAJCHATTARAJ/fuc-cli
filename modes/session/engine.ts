@@ -9,9 +9,16 @@ import { createAgentTools } from "../agent/agent-tool.ts";
 import { createAskTools } from "../ask/ask-tools.ts";
 import { defaultAgentConfig, type AgentConfig } from "../agent/types.ts";
 import { globalSpinner } from "../../tui/spinner.ts";
-import { createMarkdownStream, formatToolCall, readUsage, theme, type Usage } from "../../tui/render.ts";
+import { createMarkdownStream, formatToolCall, formatTokens, readUsage, theme, type Usage } from "../../tui/render.ts";
 import { loadProjectMemory } from "../../core/context.ts";
 import { UNTRUSTED_WEB_RULE } from "../../core/net-guard.ts";
+import { existsSync } from "node:fs";
+import { GLOBAL_DIR } from "../../core/env.ts";
+import { join } from "node:path";
+import type { McpApprover } from "../../core/mcp.ts";
+
+// Duplicated from core/mcp.ts so sessions without MCP never load that module.
+const MCP_CONFIG_PATH = join(GLOBAL_DIR, "mcp.json");
 
 export type Mode = "agent" | "ask" | "plan";
 
@@ -25,6 +32,8 @@ export interface SessionState {
   totals: Usage & { turns: number; ms: number };
   /** Context gathered with `!cmd` that rides along with the next prompt. */
   pendingContext: string[];
+  /** Asks the user before an untrusted MCP tool runs. Without it, MCP tools aren't offered. */
+  mcpApprover?: McpApprover;
 }
 
 export function createSession(mode: Mode = "agent"): SessionState {
@@ -88,17 +97,27 @@ export function buildInstructions(mode: Mode, config: AgentConfig): string {
 }
 
 /** The tools for a mode. Shared by the terminal session and the Telegram bot. */
-export async function createModeTools(mode: Mode, executor: ToolExecutor, tracker: ActionTracker): Promise<ToolSet> {
+export async function createModeTools(
+  mode: Mode,
+  executor: ToolExecutor,
+  tracker: ActionTracker,
+  mcpApprover?: McpApprover,
+): Promise<ToolSet> {
   // Firecrawl's client is large; only load it for users who set a key.
   const web = process.env.FIRECRAWL_API_KEY
     ? (await import("../plan/web-tools.ts")).createWebTools(tracker)
     : {};
   if (mode === "ask") return { ...createAskTools(executor), ...web };
-  return { ...createAgentTools(executor), ...web };
+  // MCP tools can change things, so only agent mode gets them, and only with an approver.
+  const mcp =
+    mode === "agent" && mcpApprover && existsSync(MCP_CONFIG_PATH)
+      ? await (await import("../../core/mcp.ts")).loadMcpTools(mcpApprover)
+      : {};
+  return { ...createAgentTools(executor), ...web, ...mcp };
 }
 
 export function toolsFor(mode: Mode, s: SessionState): Promise<ToolSet> {
-  return createModeTools(mode, s.executor, s.tracker);
+  return createModeTools(mode, s.executor, s.tracker, s.mcpApprover);
 }
 
 /** Keep history bounded so long sessions don't blow through free-tier limits. */
@@ -154,6 +173,8 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
     if (md?.end()) atLineStart = true;
   };
   let aborted = false;
+  let steps = 0;
+  const live = { inputTokens: 0, outputTokens: 0 };
   globalSpinner.setHint(opts.quiet ? "" : "ctrl+c to stop");
   globalSpinner.start("Thinking…");
 
@@ -202,6 +223,16 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
           break;
         }
         case "finish-step": {
+          steps++;
+          const u = readUsage((part as { usage?: unknown }).usage);
+          live.inputTokens += u.inputTokens;
+          live.outputTokens += u.outputTokens;
+          if (!opts.quiet) {
+            const tokens = live.inputTokens + live.outputTokens;
+            globalSpinner.setHint(
+              [`step ${steps}`, tokens ? `${formatTokens(tokens)} tokens` : "", "ctrl+c to stop"].filter(Boolean).join(" · "),
+            );
+          }
           flush();
           // Never let the spinner's carriage return overwrite a partial line of text.
           if (!atLineStart) {
@@ -245,6 +276,21 @@ export async function streamAgent(opts: StreamOptions): Promise<StreamResult> {
     globalSpinner.setHint("");
     offFallback();
   }
+}
+
+/**
+ * Free models sometimes print the new code and say "updated" without calling
+ * a file tool, so nothing is saved. Detect that in agent mode so the caller
+ * can ask once more, instead of leaving the user believing it was done.
+ */
+export const UNAPPLIED_EDIT_NUDGE =
+  "Nothing was saved: you showed code but did not call edit_file, create_file or modify_file. Apply the change now with those tools. Don't repeat the explanation.";
+
+export function looksLikeUnappliedEdit(text: string, stagedChanges: number): boolean {
+  if (stagedChanges > 0) return false;
+  const hasCode = /```[\s\S]*?\n[\s\S]*?```/.test(text);
+  const claimsChange = /\b(updated|replaced?|replaces|changed|modified|implementation|new version|here is the (?:fix|code|change))\b/i.test(text);
+  return hasCode && claimsChange;
 }
 
 export function recordUsage(s: SessionState, r: StreamResult): void {

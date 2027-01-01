@@ -18,7 +18,8 @@ export const theme = {
 const TOOL_VERBS: Record<string, string> = {
   read_file: "Read",
   create_file: "Create",
-  modify_file: "Edit",
+  edit_file: "Edit",
+  modify_file: "Rewrite",
   delete_file: "Delete",
   create_folder: "Mkdir",
   list_files: "List",
@@ -46,17 +47,27 @@ export function formatToolCall(toolName: string, input: unknown): string {
   if (typeof i.command === "string") target = i.command;
   else if (typeof i.path === "string") target = i.path;
   else if (typeof i.root === "string") target = `${i.root} ${i.pattern ?? ""}`;
+  else if (typeof i.pattern === "string") target = i.pattern;
+  else if (typeof i.content_contains === "string") target = `"${i.content_contains}"`;
   else if (typeof i.query === "string") target = i.query;
   else if (typeof i.url === "string") target = i.url;
-  else target = JSON.stringify(i);
+  else {
+    // Show values, not JSON syntax: {"a":"x","b":2} -> "x 2"
+    const values = Object.values(i).filter((v) => v !== null && v !== undefined && v !== "");
+    target = values.length ? values.map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join(" ") : ".";
+  }
 
   const width = Math.max(30, (process.stdout.columns || 80) - 24);
   let extra = "";
   if (typeof i.content === "string") {
     const lines = i.content.split("\n").length;
     extra = theme.dim(`  ${lines} line${lines === 1 ? "" : "s"}`);
+  } else if (typeof i.old_text === "string" && typeof i.new_text === "string") {
+    extra = theme.dim(`  -${i.old_text.split("\n").length} +${i.new_text.split("\n").length} lines`);
+  } else if (typeof i.offset === "number") {
+    extra = theme.dim(`  from line ${i.offset}`);
   }
-  const mutating = /create|modify|delete|folder|execute_shell$/.test(toolName);
+  const mutating = /create|modify|edit|delete|folder|execute_shell$/.test(toolName);
   const dot = mutating ? theme.warn("⏺") : theme.accent("⏺");
   return `  ${dot} ${chalk.bold(verb.padEnd(8))}${theme.dim(truncate(target, width))}${extra}`;
 }

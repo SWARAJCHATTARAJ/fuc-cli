@@ -439,8 +439,9 @@ export const SHARED_SYSTEM_PROMPT = `
 - Make the smallest change that fully solves the request. Don't refactor unrelated code.
 - Write complete, working code: real error handling, no placeholders, TODOs, dead code, or needless comments.
 - Keep existing type strictness; don't add \`any\` to make things compile.
-- To change files you MUST call the tools (create_file, modify_file, delete_file). Never just print code meant to be saved, and never claim you changed something you didn't.
-- modify_file replaces the whole file: send the complete new contents.
+- To change files you MUST call the tools (edit_file, create_file, modify_file, delete_file). Never just print code meant to be saved, and never claim you changed something you didn't.
+- Change existing files with edit_file: copy old_text exactly from read_file (indentation included) with a few lines of context so it matches once. Several edit_file calls on one file are fine.
+- modify_file rewrites a whole small file; it refuses large files. Use it only when most of a small file changes.
 - Shell: use execute_shell_autonomous only for read-only commands (ls, git status, running tests); use execute_shell for anything that changes state (installs, git commits). Both may be disabled.
 - If a detail is unspecified (like a file name), pick a sensible default and proceed instead of asking.
 - If the task needs changes across many files, say so and outline the scope first.

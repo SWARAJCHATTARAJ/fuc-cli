@@ -1,9 +1,14 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { GLOBAL_DIR } from "../../core/env.ts";
+import type { McpDecision } from "../../core/mcp.ts";
 import path from "node:path";
 import chalk from "chalk";
 import { confirm, isCancel, note, select, text } from "@clack/prompts";
 import type { ModelMessage } from "ai";
 import { getAIErrorMessage } from "../../ai/errors.ts";
+import { failLine, winLine } from "../../core/voice.ts";
 import { getAIProvider } from "../../ai/ai.config.ts";
 import { PROVIDERS, isProviderReady, type AIProvider } from "../../ai/providers.ts";
 import { expandMentions, loadProjectMemory } from "../../core/context.ts";
@@ -12,11 +17,16 @@ import pkg from "../../package.json" with { type: "json" };
 import { runDoctor } from "../../diagnostics/doctor.ts";
 import { runApprovalFlow } from "../agent/approval.ts";
 import { printBanner } from "../../tui/banner.ts";
+import { CANCELLED, readInput } from "../../tui/input.ts";
+import { globalSpinner } from "../../tui/spinner.ts";
+import { compactMessages, historySize, needsCompaction, SUMMARY_INSTRUCTIONS } from "./compact.ts";
 import { runSetup } from "../../tui/setup.ts";
 import { formatTokens, formatDuration, theme, usageLine, rule } from "../../tui/render.ts";
 import {
   createSession,
   describeModel,
+  looksLikeUnappliedEdit,
+  UNAPPLIED_EDIT_NUDGE,
   recordUsage,
   resetStaging,
   streamAgent,
@@ -85,16 +95,82 @@ async function settleChanges(s: SessionState): Promise<string | undefined> {
   resetStaging(s);
 
   if (errors.length) {
-    note(errors.map((e) => `• ${e}`).join("\n"), theme.err("Some changes failed"));
+    note(errors.map((e) => `• ${e}`).join("\n"), theme.err(failLine("Some changes failed")));
   }
   const undo = s.executor.undoablePaths().length ? theme.dim(" · /undo to revert") : "";
-  console.log(theme.ok(`  ✓ Applied ${appliedCount} change${appliedCount === 1 ? "" : "s"}`) + undo + "\n");
+  console.log(theme.ok(`  ✓ Applied ${appliedCount} change${appliedCount === 1 ? "" : "s"}`) + undo);
+  const win = errors.length ? undefined : winLine();
+  console.log(win ? chalk.bold.hex("#ac9cc1")(`  ${win}`) + "\n" : "");
 
   return [
     `The user approved and applied ${appliedCount} change(s)`,
     rejected > 0 ? `and rejected ${rejected}` : "",
     errors.length ? `. Errors: ${errors.join("; ").slice(0, 800)}` : ".",
   ].join(" ");
+}
+
+/** Ask before an untrusted MCP tool runs. Pauses the spinner while the question is open. */
+async function approveMcp(server: string, tool: string, input: unknown): Promise<McpDecision> {
+  const spinning = globalSpinner.active;
+  globalSpinner.stop();
+  const args = JSON.stringify(input ?? {});
+  const choice = await select<McpDecision>({
+    message: `Allow MCP tool ${theme.accent(`${server} › ${tool}`)}?  ${theme.dim(args.length > 120 ? args.slice(0, 117) + "…" : args)}`,
+    options: [
+      { value: "once", label: "Yes, this time" },
+      { value: "always", label: `Yes, and don't ask again for ${tool} this session` },
+      { value: "deny", label: "No" },
+    ],
+  });
+  if (spinning) globalSpinner.start("Working…");
+  return isCancel(choice) ? "deny" : choice;
+}
+
+/** Summarise older messages so long sessions keep their context within model limits. */
+async function compactSession(s: SessionState, auto: boolean): Promise<void> {
+  if (s.messages.length < 4) {
+    if (!auto) console.log(theme.dim("  Nothing to compact yet.\n"));
+    return;
+  }
+  const before = historySize(s.messages);
+  globalSpinner.setHint("");
+  globalSpinner.start(auto ? "Conversation is long, summarising older messages…" : "Summarising the conversation…");
+  try {
+    const [{ generateText }, { getAgentModel }] = await Promise.all([import("ai"), import("../../ai/ai.config.ts")]);
+    const result = await withInterrupt((signal) =>
+      compactMessages(s.messages, async (transcript) => {
+        // Very long transcripts: keep the start (the goal) and the most recent part.
+        const clipped = transcript.length > 100_000 ? `${transcript.slice(0, 30_000)}\n\n[…]\n\n${transcript.slice(-70_000)}` : transcript;
+        const { text } = await generateText({
+          model: getAgentModel(),
+          prompt: `${SUMMARY_INSTRUCTIONS}\n\n<conversation>\n${clipped}\n</conversation>`,
+          maxOutputTokens: 1500,
+          maxRetries: 1,
+          abortSignal: signal,
+        });
+        return text;
+      }),
+    );
+    globalSpinner.stop();
+    if (!result.compacted) {
+      if (!auto) console.log(theme.dim("  Nothing to compact yet.\n"));
+      return;
+    }
+    s.messages = result.messages;
+    const after = historySize(s.messages);
+    console.log(
+      theme.ok(`  ✓ Summarised ${result.compacted} earlier messages`) +
+        theme.dim(` (~${formatTokens(Math.round(before / 4))} → ~${formatTokens(Math.round(after / 4))} tokens)\n`),
+    );
+  } catch (error) {
+    globalSpinner.stop();
+    if (auto) {
+      s.messages = trimHistory(s.messages, 20);
+      console.log(theme.warn(`  ⚠ Couldn't summarise (${errorText(error)}); dropped the oldest messages instead.\n`));
+    } else {
+      console.log(theme.err(`  ✗ ${failLine(errorText(error))}\n`));
+    }
+  }
 }
 
 async function runChatTurn(s: SessionState, input: string, mode: Mode = s.mode): Promise<void> {
@@ -105,7 +181,9 @@ async function runChatTurn(s: SessionState, input: string, mode: Mode = s.mode):
   const content = [...s.pendingContext, prompt].join("\n\n");
   s.pendingContext = [];
   const userMessage: ModelMessage = { role: "user", content };
-  const messages = trimHistory([...s.messages, userMessage]);
+  if (needsCompaction(s.messages)) await compactSession(s, true);
+  // Hard cap in case summarising was skipped or failed.
+  const messages = trimHistory([...s.messages, userMessage], 80);
 
   try {
     const result = await withInterrupt((signal) =>
@@ -126,11 +204,26 @@ async function runChatTurn(s: SessionState, input: string, mode: Mode = s.mode):
     }
     console.log(usageLine(result.usage, result.ms));
 
+    if (mode === "agent" && looksLikeUnappliedEdit(result.text, s.tracker.getPendingMutations().length)) {
+      console.log(theme.warn("  ⚠ The model showed code but didn't save it. Asking it to apply the change…"));
+      const nudge: ModelMessage = { role: "user", content: UNAPPLIED_EDIT_NUDGE };
+      const retry = await withInterrupt((signal) =>
+        streamAgent({ mode, session: s, messages: [...s.messages, nudge], signal }),
+      );
+      recordUsage(s, retry);
+      if (retry.aborted) {
+        resetStaging(s);
+        return;
+      }
+      s.messages = [...s.messages, nudge, ...retry.responseMessages];
+      console.log(usageLine(retry.usage, retry.ms));
+    }
+
     const outcome = await settleChanges(s);
     if (outcome) s.pendingContext.push(`[Note: ${outcome}]`);
   } catch (error) {
     resetStaging(s);
-    console.log(theme.err(`\n  ✗ ${errorText(error)}\n`));
+    console.log(theme.err(`\n  ✗ ${failLine(errorText(error))}\n`));
   }
 }
 
@@ -145,7 +238,7 @@ async function runPlanTurn(s: SessionState, goal: string): Promise<void> {
   try {
     plan = await generatePlan(goal, { embedded: true });
   } catch (error) {
-    console.log(theme.err(`\n  ✗ ${errorText(error)}\n`));
+    console.log(theme.err(`\n  ✗ ${failLine(errorText(error))}\n`));
     return;
   }
 
@@ -176,7 +269,7 @@ async function runPlanTurn(s: SessionState, goal: string): Promise<void> {
       }
       console.log(usageLine(result.usage, result.ms));
     } catch (error) {
-      console.log(theme.err(`\n  ✗ ${errorText(error)}`));
+      console.log(theme.err(`\n  ✗ ${failLine(errorText(error))}`));
       break;
     }
   }
@@ -308,6 +401,12 @@ const commands: Command[] = [
     },
   },
   {
+    name: "compact",
+    aliases: ["summarize", "summarise"],
+    help: "Summarise the conversation so far to free up context",
+    run: async (s) => compactSession(s, false),
+  },
+  {
     name: "clear",
     aliases: ["new", "reset"],
     help: "Start a fresh conversation",
@@ -330,7 +429,7 @@ const commands: Command[] = [
           `Output    ${formatTokens(t.outputTokens)} tokens`,
           `Turns     ${t.turns}`,
           `Time      ${formatDuration(t.ms)}`,
-          `History   ${s.messages.length} messages`,
+          `History   ${s.messages.length} messages (~${formatTokens(Math.round(historySize(s.messages) / 4))} tokens, /compact to shrink)`,
         ].join("\n"),
         "Session usage",
       );
@@ -372,6 +471,30 @@ const commands: Command[] = [
           ? `  Loaded: ${mem.files.join(", ")}\n`
           : theme.dim("  No AGENTS.md / FUC.md found. Run /init to create one.\n"),
       );
+    },
+  },
+  {
+    name: "mcp",
+    help: "Show connected MCP servers and their tools",
+    run: async () => {
+      const { MCP_CONFIG_PATH, getMcpStatus } = await import("../../core/mcp.ts");
+      if (!existsSync(MCP_CONFIG_PATH)) {
+        console.log(theme.dim(`  No MCP servers configured. Add them to ${MCP_CONFIG_PATH} (see the README's MCP section).\n`));
+        return;
+      }
+      globalSpinner.start("Connecting to MCP servers…");
+      const list = await getMcpStatus();
+      globalSpinner.stop();
+      if (!list.length) console.log(theme.dim(`  ${MCP_CONFIG_PATH} has no servers.\n`));
+      for (const srv of list) {
+        if (srv.ok) {
+          const tools = srv.tools.length ? srv.tools.join(", ") : "no tools";
+          console.log(`  ${theme.ok("✓")} ${srv.name}${srv.trusted ? theme.dim(" (trusted)") : ""} ${theme.dim(`· ${srv.tools.length} tools: ${tools}`)}`);
+        } else {
+          console.log(`  ${theme.err("✗")} ${srv.name} ${theme.dim(`· ${srv.error}`)}`);
+        }
+      }
+      console.log(theme.dim("\n  MCP tools are available in agent mode. Untrusted servers ask before each call.\n"));
     },
   },
   {
@@ -503,10 +626,12 @@ export async function startSession(opts: SessionOptions = {}): Promise<void> {
 
   const s = createSession(opts.mode ?? "agent");
   s.autoApproveFiles = Boolean(opts.autoApproveFiles);
+  s.mcpApprover = approveMcp;
   printWelcome(s);
 
   let queued = opts.initialPrompt?.trim();
   let lastCancel = 0;
+  let prompts = 0;
 
   while (true) {
     let input: string;
@@ -515,17 +640,21 @@ export async function startSession(opts: SessionOptions = {}): Promise<void> {
       queued = undefined;
       console.log(`${badge(s.mode)} ${input}`);
     } else {
-      const answer = await text({
-        message: `${badge(s.mode)} ${theme.dim(path.basename(s.config.codebasePath))}`,
-        placeholder: s.mode === "ask" ? "Ask about your code…" : s.mode === "plan" ? "Describe a goal to plan…" : "What should we build or fix?",
+      const task = s.mode === "ask" ? "Ask about your code" : s.mode === "plan" ? "Describe a goal to plan" : "What should we build or fix?";
+      const tips = prompts++ < 3 ? theme.dim("  ·  ↑ history · tab completes · end a line with \\ for more") : "";
+      const answer = await readInput({
+        header: `${badge(s.mode)} ${theme.dim(path.basename(s.config.codebasePath))}  ${theme.dim(task)}${tips}`,
+        commands: commands.flatMap((c) => [c.name, ...(c.aliases ?? [])]),
+        root: s.config.codebasePath,
       });
-      if (isCancel(answer)) {
+      if (answer === null) break; // ctrl+d
+      if (answer === CANCELLED) {
         if (Date.now() - lastCancel < 2000) break;
         lastCancel = Date.now();
-        console.log(theme.dim("  Press ctrl+c again to exit, or type /exit.\n"));
+        console.log(theme.dim("  Press ctrl+c again to exit, or type /exit."));
         continue;
       }
-      input = (answer ?? "").trim();
+      input = answer;
     }
     if (!input) continue;
 
@@ -560,7 +689,7 @@ export async function startSession(opts: SessionOptions = {}): Promise<void> {
       try {
         if ((await cmd.run(s, rest.join(" ").trim())) === "exit") break;
       } catch (error) {
-        console.log(theme.err(`  ✗ ${errorText(error)}\n`));
+        console.log(theme.err(`  ✗ ${failLine(errorText(error))}\n`));
       }
       continue;
     }
@@ -569,6 +698,7 @@ export async function startSession(opts: SessionOptions = {}): Promise<void> {
     else await runChatTurn(s, input);
   }
 
+  if (existsSync(join(GLOBAL_DIR, "mcp.json"))) await (await import("../../core/mcp.ts")).closeMcp();
   const t = s.totals;
   console.log(
     theme.dim(`\n  Bye! ${t.turns} turn${t.turns === 1 ? "" : "s"} · ${formatTokens(t.inputTokens + t.outputTokens)} tokens\n`),

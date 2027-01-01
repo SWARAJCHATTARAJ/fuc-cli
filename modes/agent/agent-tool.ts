@@ -16,11 +16,14 @@ export function createAgentTools(executor: ToolExecutor) {
   return {
     read_file: tool({
       description:
-        "Read a text file from the workspace. Use a path relative to the project root.",
+        "Read a text file from the workspace (shows your staged changes). Large files come back in pages: use offset to continue.",
       inputSchema: z.object({
         path: z.string().describe("Relative file path"),
+        offset: z.number().int().nullish().describe("First line to read, 1-based (default 1)"),
+        limit: z.number().int().nullish().describe("Max lines to return"),
       }),
-      execute: async ({ path: p }) => withSpinner("Reading file…", () => executor.readFile(p)),
+      execute: async ({ path: p, offset, limit }) =>
+        withSpinner("Reading file…", () => executor.readFile(p, offset, limit)),
     }),
 
     create_file: tool({
@@ -33,9 +36,22 @@ export function createAgentTools(executor: ToolExecutor) {
       execute: async ({ path: p, content }) => withSpinner("Staging file…", () => executor.createFile(p, content)),
     }),
 
+    edit_file: tool({
+      description:
+        "Change part of an existing file (pending approval). old_text must match the file exactly, copied from read_file, with enough surrounding lines to be unique. Preferred way to change existing files.",
+      inputSchema: z.object({
+        path: z.string(),
+        old_text: z.string().describe("Exact text to replace, including indentation"),
+        new_text: z.string().describe("Replacement text"),
+        replace_all: z.boolean().nullish().describe("Replace every occurrence instead of exactly one"),
+      }),
+      execute: async ({ path: p, old_text, new_text, replace_all }) =>
+        withSpinner("Editing file…", () => executor.editFile(p, old_text, new_text, Boolean(replace_all))),
+    }),
+
     modify_file: tool({
       description:
-        "Stage a full-file replacement for an existing file (pending approval).",
+        "Replace the entire contents of a small existing file (pending approval). For larger files or partial changes use edit_file.",
       inputSchema: z.object({
         path: z.string(),
         content: z.string().describe("Complete new file contents"),

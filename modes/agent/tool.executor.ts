@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import path from "node:path";
+import { replaceText } from "./text-edit.ts";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import type { AgentConfig, ActionLog } from "./types";
@@ -112,36 +113,97 @@ export class ToolExecutor {
     return fs.readFileSync(abs, "utf8");
   }
 
-  async readFile(rel: string): Promise<string> {
+  /**
+   * Read a file, including changes staged earlier in this turn. Large files
+   * come back in whole-line pages, with a note saying how to read the next
+   * one, so the model never mistakes a cut-off file for the complete file.
+   */
+  async readFile(rel: string, offset?: number | null, limit?: number | null): Promise<string> {
     this.assertNotExcluded(rel, "read_file");
-    const abs = this.resolveSafe(rel);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
-      throw new Error(`File not found: ${rel}`);
-    }
-    const st = await fsPromises.stat(abs);
-    if (st.size > this.config.maxFileSizeToRead) {
-      throw new Error(`File too large: ${rel}`);
-    }
-
-    const fd = await fsPromises.open(abs, "r");
-    try {
-      const buffer = Buffer.alloc(4096);
-      const { bytesRead } = await fd.read(buffer, 0, 4096, 0);
-      if (buffer.subarray(0, bytesRead).includes(0)) {
-        throw new Error(`Cannot read binary file: ${rel}`);
+    const key = this.norm(rel);
+    let text: string;
+    if (this.deleted.has(key)) {
+      throw new Error(`File not found (staged for deletion): ${rel}`);
+    } else if (this.overlay.has(key)) {
+      text = this.overlay.get(key)!;
+    } else {
+      const abs = this.resolveSafe(rel);
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+        throw new Error(`File not found: ${rel}`);
       }
-    } finally {
-      await fd.close();
+      const st = await fsPromises.stat(abs);
+      if (st.size > this.config.maxFileSizeToRead) {
+        throw new Error(`File too large: ${rel}`);
+      }
+
+      const fd = await fsPromises.open(abs, "r");
+      try {
+        const buffer = Buffer.alloc(4096);
+        const { bytesRead } = await fd.read(buffer, 0, 4096, 0);
+        if (buffer.subarray(0, bytesRead).includes(0)) {
+          throw new Error(`Cannot read binary file: ${rel}`);
+        }
+      } finally {
+        await fd.close();
+      }
+      text = await fsPromises.readFile(abs, "utf8");
     }
 
-    const text = await fsPromises.readFile(abs, "utf8");
     this.tracker.log({
       type: "code_analysis",
-      path: this.norm(rel),
+      path: key,
       details: { after: text, toolName: "read_file" },
       status: "executed",
     });
-    return this.limitToolOutput(text, "read_file");
+    return this.pageLines(text, offset, limit);
+  }
+
+  private pageLines(text: string, offset?: number | null, limit?: number | null): string {
+    const lines = text.split("\n");
+    const total = lines.length;
+    const start = Math.min(Math.max(1, Math.floor(offset ?? 1)), Math.max(1, total));
+    const budget = Math.max(512, this.config.maxToolOutputChars) - 200;
+    const maxLines = limit && limit > 0 ? Math.floor(limit) : Infinity;
+
+    let end = start - 1; // last included line, 1-based
+    let size = 0;
+    while (end < total && end - start + 1 < maxLines) {
+      const next = lines[end]!.length + 1;
+      if (size + next > budget && end >= start) break;
+      size += next;
+      end++;
+    }
+
+    const body = lines.slice(start - 1, end).join("\n");
+    if (start === 1 && end >= total) return body;
+    const more = end < total ? ` Call read_file with offset=${end + 1} to continue.` : "";
+    return `[Lines ${start}-${end} of ${total}.${more}]\n${body}`;
+  }
+
+  /**
+   * Replace one exact occurrence of `oldText` (or every one, with replaceAll)
+   * in the file as it stands after earlier staged changes.
+   */
+  editFile(rel: string, oldText: string, newText: string, replaceAll = false): string {
+    if (!this.config.tools.allowFileModification)
+      throw new Error("File modification disabled");
+    this.assertNotExcluded(rel, "edit_file");
+    const before = this.getEffectiveText(rel);
+    if (before === undefined)
+      throw new Error(`edit_file: file not found: ${rel}`);
+    if (!oldText) throw new Error("edit_file: old_text is empty. To write a whole new file use create_file.");
+    if (oldText === newText) throw new Error("edit_file: old_text and new_text are identical; nothing to change.");
+
+    const after = replaceText(before, oldText, newText, replaceAll, rel);
+    const key = this.norm(rel);
+    this.overlay.set(key, after);
+    this.tracker.log({
+      type: "file_modify",
+      path: key,
+      details: { before, after },
+      status: "pending",
+    });
+    return `Staged edit: ${key}`;
   }
 
   createFile(rel: string, content: string): string {
@@ -171,6 +233,13 @@ export class ToolExecutor {
     const before = this.getEffectiveText(rel);
     if (before === undefined)
       throw new Error(`modify_file: file not found: ${rel}`);
+    // A file longer than one read_file page was never seen whole, so a full
+    // rewrite would silently drop whatever the model didn't read.
+    if (before.length > Math.max(512, this.config.maxToolOutputChars)) {
+      throw new Error(
+        `modify_file: ${rel} is too large to rewrite safely (${before.length} chars). Use edit_file to change specific parts.`,
+      );
+    }
     const key = this.norm(rel);
     this.overlay.set(key, content);
     this.tracker.log({
