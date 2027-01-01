@@ -39,6 +39,7 @@
     "dev": "bun --watch run index.ts",
     "build": "bun -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && bun build index.ts --target=node --format=esm --minify --splitting --outdir dist",
     "build:bin": "bun build index.ts --compile --minify --outfile dist/fuc-code",
+    "demo": "bun scripts/make-demo.ts",
     "typecheck": "bunx -p typescript@5.9 tsc --noEmit -p .",
     "test": "bun test tests/",
     "prepublishOnly": "bun test tests/ && bun run build"

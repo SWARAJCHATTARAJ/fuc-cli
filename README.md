@@ -9,7 +9,7 @@
 It's free to run. Bring a free key (OpenRouter, Groq), a paid one (OpenCode Zen, NVIDIA, Zhipu), or run a model on your own machine and pay nobody.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/docs/demo.svg" alt="fuc-code adding a discount option to a function, showing the diff, and applying it after approval" width="800">
+  <img src="https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/docs/demo.svg" alt="fuc-code session: the request is typed with Tab completing the file name, the agent edits one line of src/cart.ts, the diff is shown, the change is approved, and fuc-code says You damn good fucer" width="800">
 </p>
 
 ```bash
