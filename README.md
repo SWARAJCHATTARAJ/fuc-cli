@@ -4,9 +4,9 @@
 [![license](https://img.shields.io/badge/license-MIT-ac9cc1)](LICENSE)
 ![status](https://img.shields.io/badge/status-beta-fcd34d)
 
-**An AI coding agent for your terminal.** Ask it to build, fix, or explain code in plain English. It reads your project, proposes changes, and **nothing is written until you approve it**.
+**An AI coding agent that lives in your terminal and does the boring parts.** Tell it what you want in plain English: build it, fix it, explain it. It reads your project, proposes changes, and **touches nothing until you say yes**. It's cheeky, not reckless.
 
-Free to use: bring your own API key from a free provider (OpenRouter, Groq), a paid one (OpenCode Zen, NVIDIA, Zhipu), or run a model on your own computer.
+It's free to run. Bring a free key (OpenRouter, Groq), a paid one (OpenCode Zen, NVIDIA, Zhipu), or run a model on your own machine and pay nobody.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/docs/demo.svg" alt="fuc-code adding a discount option to a function, showing the diff, and applying it after approval" width="800">
@@ -18,7 +18,7 @@ cd your-project
 fuc-code
 ```
 
-> **Beta.** fuc-code works well for everyday coding tasks, but expect some rough edges, especially with free models. Found a bug? [Open an issue](https://github.com/swarajchattaraj/fuc-cli/issues).
+> **Beta.** It handles everyday coding well. Free models are free for a reason, though, so expect the odd hiccup. Found a bug? [Open an issue](https://github.com/swarajchattaraj/fuc-cli/issues) and we'll fuc it right up. Properly, this time.
 
 ---
 
@@ -31,15 +31,16 @@ fuc-code
 - [Choosing a model](#choosing-a-model)
 - [Safety](#safety)
 - [Configuration](#configuration)
-- [Telegram (control it from your phone)](#telegram-control-it-from-your-phone)
-- [Troubleshooting](#troubleshooting)
+- [Telegram (boss it around from your phone)](#telegram-boss-it-around-from-your-phone)
+- [MCP servers (more toys)](#mcp-servers-more-toys)
+- [When things get fuced up](#when-things-get-fuced-up)
 - [Update and uninstall](#update-and-uninstall)
 
 ---
 
 ## Install
 
-Pick one:
+Pick your poison:
 
 **Windows** (PowerShell)
 ```powershell
@@ -51,12 +52,12 @@ irm https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/install.ps1 |
 curl -fsSL https://raw.githubusercontent.com/swarajchattaraj/fuc-cli/main/install.sh | sh
 ```
 
-**Any system with Node.js 20+**
+**Anything with Node.js 20+**
 ```bash
 npm install -g fuc-code
 ```
 
-Check it worked:
+Did it work?
 ```bash
 fuc-code --version
 ```
@@ -69,20 +70,22 @@ Open a terminal **inside your project folder** and run:
 fuc-code
 ```
 
-The first time, a short setup appears:
+The first time, setup holds your hand. No docs, no guesswork:
 
-1. **Pick a provider.** New to this? Choose **OpenRouter**: it's free.
-2. **Paste your API key.** Setup shows where to get one. For OpenRouter, sign up at [openrouter.ai/keys](https://openrouter.ai/keys) and click *Create key*. The key is hidden as you type.
-3. **Pick a model** from the list. Models marked `free` cost nothing.
-4. **Allow shell commands?** Say yes if you want the agent to *suggest* commands like `npm install`. Each one still asks for your OK.
+1. **Pick a provider.** No idea? Pick **OpenRouter**. It's free and it works.
+2. **Get a key.** Setup shows a box with exact steps for your provider and offers to open the right page in your browser. Paste the key; it's hidden as you type.
+3. **Key check.** It's checked on the spot. Pasted half of it? You'll know now, not ten minutes later.
+4. **Pick a model** from the live list. Models marked `free` cost nothing.
+5. **Shell commands?** Say yes if you want the agent to *suggest* things like `npm install`. Every single one still asks first.
+6. **Optional extras:** a **Telegram bot** so you can code from the toilet, and **web search** (Firecrawl). Same deal: step-by-step boxes, browser links, paste, done.
 
-Setup checks the key with a tiny test request, then saves everything to `~/.fuc/.env`. You only do this once. After that, `fuc-code` works in any folder.
+Everything is saved to `~/.fuc/.env` on your machine: your keys, your quota, nobody else's. Do it once and `fuc-code` works in every folder.
 
-Change your settings any time with `fuc-code setup`, or `/setup` inside a session.
+Changed your mind? `fuc-code setup`, or `/setup` inside a session.
 
 ## Everyday use
 
-Type what you want, the way you'd ask a teammate:
+Talk to it like a teammate who never gets tired of your nonsense:
 
 ```text
 add a dark mode toggle to the settings page
@@ -96,21 +99,28 @@ rename getUser to fetchUser everywhere
 | Mode | What it does | Changes files? |
 |---|---|---|
 | **agent** (default) | Investigates, edits files, suggests commands | Yes, after you approve |
-| **plan** | Writes a step-by-step plan, you tick the steps to run, then it does them | Yes, after you approve |
-| **ask** | Answers questions about your code | Never |
+| **plan** | Writes a step-by-step plan, you tick the steps, then it does them | Yes, after you approve |
+| **ask** | Answers questions about your code | Never. Look, don't touch. |
 
 **Shortcuts:**
 
 | Type | What happens |
 |---|---|
-| `@path/to/file` | Attaches that file (or folder listing) to your message, e.g. `fix the bug in @src/cart.ts` |
+| `@path/to/file` | Attaches that file (or a folder listing), e.g. `fix the bug in @src/cart.ts` |
 | `!command` | Runs a command yourself and shows the output to the AI, e.g. `!npm test`, then "fix the failures" |
-| `/` | Opens a menu of all commands |
-| `Ctrl+C` | Stops the current task without quitting. Press it twice to exit. |
+| `/` | Opens a menu of every command |
+| `↑` / `↓` | Scroll through what you typed before, even from yesterday's session |
+| `Tab` | Completes `/commands` and `@file` paths |
+| `\` then `Enter` | Carries on typing on a new line. Pasting a multi-line block works too. |
+| `Ctrl+C` | Stops the current task without quitting. Press it twice to leave. |
 
-**Teach it about your project.** Run `/init` once. It writes an `AGENTS.md` file describing your project: how to run it, test it, and code conventions. fuc-code reads it automatically every time. It also reads `FUC.md`, `CLAUDE.md`, and `.cursorrules` if present.
+While it works, the spinner keeps you posted: `step 3 · 4.2k tokens · 12s`. When a change goes in cleanly, it tells you you're a *damn good fucer*. You're welcome.
 
-**Use it in scripts.** `-p` prints one answer and exits. Anything piped in is included:
+**Teach it your project.** Run `/init` once. It writes an `AGENTS.md` describing how to run, test and style your code, and reads it every time after that. It also picks up `FUC.md`, `CLAUDE.md` and `.cursorrules` if you have them.
+
+**Long chats.** When a conversation gets long, fuc-code summarises the older part, so it remembers what you were doing without blowing the model's limits. Type `/compact` to do it yourself.
+
+**Use it in scripts.** `-p` prints one answer and exits. Anything piped in comes along:
 
 ```bash
 fuc-code -p "summarize what this project does"
@@ -123,79 +133,86 @@ cat error.log | fuc-code -p "what caused this crash?"
 ```bash
 fuc-code "add tests for the cart module"       # start with a request
 fuc-code -m ask "where is auth handled?"       # start in ask mode
-fuc-code --model z-ai/glm-5.3:free             # use a different model this time
+fuc-code --model z-ai/glm-5.3:free             # a different model, just this once
 fuc-code -y                                    # auto-approve file edits (commands still ask)
 ```
 
 ## Commands
 
-Type these inside a session:
+Inside a session:
 
 | Command | What it does |
 |---|---|
-| `/help` | Show all commands and shortcuts |
+| `/help` | All commands and shortcuts |
 | `/agent`, `/plan`, `/ask` | Switch mode. `/ask <question>` asks once without switching. |
 | `/model [id]` | Change the model for this session |
 | `/provider` | Change the provider for this session |
-| `/setup` | Change provider, key, and model (saved for next time) |
-| `/init` | Create an `AGENTS.md` for this project |
-| `/undo` | Revert the files changed by the last approved change |
-| `/clear` | Start a fresh conversation |
-| `/cost` | Tokens and time used this session |
+| `/setup` | Change provider, keys and extras (saved for next time) |
+| `/init` | Write an `AGENTS.md` for this project |
+| `/undo` | Put back the files from the last approved change |
+| `/compact` | Summarise the conversation to free up room (also happens automatically) |
+| `/clear` | Start fresh. Clean slate, no judgement. |
+| `/cost` | Tokens, time, and how full the conversation is |
 | `/yes` | Toggle auto-approve for file edits |
 | `/shell` | Toggle whether the agent may suggest shell commands |
 | `/memory` | Show which project instruction files are loaded |
-| `/doctor` | Check your setup |
-| `/telegram` | Run the Telegram bot until ctrl+c, then return to the session |
-| `/compact` | Summarise the conversation so far to free up context (also happens automatically) |
 | `/mcp` | Show connected MCP servers and their tools |
-| `/exit` | Quit |
+| `/telegram` | Run the Telegram bot until Ctrl+C, then come back here |
+| `/doctor` | Check your setup |
+| `/exit` | Leave |
+
+Typed `fuc-code telegram` inside a session by mistake? It catches that and points you at `/telegram`. Everyone does it.
 
 From your normal terminal:
 
 | Command | What it does |
 |---|---|
 | `fuc-code` | Start a session (`fuc` works too) |
-| `fuc-code setup` | Change provider, key, and model |
+| `fuc-code setup` | Change provider, keys and extras |
 | `fuc-code doctor` | Check your setup (never prints your keys) |
-| `fuc-code init` | Create `AGENTS.md` for the current project |
+| `fuc-code init` | Write `AGENTS.md` for the current project |
 | `fuc-code telegram` | Start the Telegram bot |
-| `fuc-code --help` | All options |
+| `fuc-code --help` | Every option |
 
 ## Choosing a model
 
 | Provider | Cost | Get a key | Good for |
 |---|---|---|---|
-| **OpenRouter** | Free models available (names end in `:free`) | [openrouter.ai/keys](https://openrouter.ai/keys) | **Best place to start** |
-| **Groq** | Free tier | [console.groq.com/keys](https://console.groq.com/keys) | Very fast, but small free limits |
+| **OpenRouter** | Free models available (names end in `:free`) | [openrouter.ai/keys](https://openrouter.ai/keys) | **Start here** |
+| **Groq** | Free tier | [console.groq.com/keys](https://console.groq.com/keys) | Stupidly fast, stingy limits |
 | **OpenCode Zen** | Paid credits | [opencode.ai/auth](https://opencode.ai/auth) | Top coding models |
 | **NVIDIA NIM** | Free credits | [build.nvidia.com](https://build.nvidia.com) | Hosted open models |
 | **Zhipu (GLM)** | Varies | [open.bigmodel.cn](https://open.bigmodel.cn) | GLM models |
-| **Local** | Free, offline | No key needed | Privacy. Runs on your PC with Ollama, llama.cpp, or llamafile |
+| **Local** | Free, offline | No key needed | Privacy nerds. Runs on your PC with Ollama, llama.cpp or llamafile |
 
-**Tips**
-- Free models are slower and less reliable than paid ones. If a model gives poor answers or fails often, try another with `/model`.
-- **Groq's free tier** allows only about 100 requests a day per model, and each agent step uses one.
-- **OpenCode Zen's free models only work inside the OpenCode app.** Use its paid models with fuc-code.
-- **Local models:** start Ollama (`ollama serve`), then pick *Local* in setup with the URL `http://127.0.0.1:11434/v1`.
+**Tips from people who learned the hard way**
 
-**Automatic backup:** if your cloud provider is rate-limited or down and you have a local model configured, fuc-code switches to it and tells you. Turn this off with `FUC_LOCAL_FALLBACK=0`.
+- Free models are slower and flakier than paid ones. If one keeps fumbling, swap it with `/model`.
+- Free models sometimes *show* you code and swear they saved it. fuc-code notices and tells them, once, to actually do it.
+- **Groq's free tier** gives roughly 100 requests a day per model, plus a low per-minute cap. Each agent step is a request, so big tasks hit the wall fast.
+- **OpenCode Zen's free models only work inside the OpenCode app.** Use its paid models here.
+- **Local models:** start Ollama (`ollama serve`), then pick *Local* in setup with `http://127.0.0.1:11434/v1`.
+
+**Automatic backup:** if your cloud provider is rate-limited or down and you have a local model set up, fuc-code switches to it and tells you. Turn that off with `FUC_LOCAL_FALLBACK=0`.
 
 ## Safety
 
-fuc-code can **read** your project freely. It **cannot change anything without your approval**:
+The name is rude. The behaviour isn't. fuc-code can **read** your project freely, but it **can't change anything without your approval**:
 
-- **File changes are staged first.** You see a summary (`+18 -2`) and can view colored diffs, then approve all, review one by one, or discard.
-- **Shell commands are off until you allow them**, and every command is shown in full and needs its own *Run it* confirmation, even when you've approved all file changes.
-- **`/undo`** puts files back the way they were before the last approved change. It can't undo shell commands.
-- **It stays inside your project folder.** Paths outside it, including symlinks pointing outside, are refused. `.env` files, `node_modules`, and `.git` are excluded from search.
-- **Your keys stay on your computer** in `~/.fuc/.env`, and are only sent to the provider you chose. `fuc-code doctor` never prints them.
+- **File changes are staged first.** You get a summary (`+18 -2`) and coloured diffs, then approve all, go one by one, or bin the lot.
+- **Edits are surgical.** It changes the exact lines it needs, instead of rewriting whole files and "forgetting" half of them. Big files are read in pages, so it never edits what it hasn't seen.
+- **Shell commands are off until you allow them.** Even then, each one is shown in full and needs its own *Run it*, even after you've approved the file changes.
+- **`/undo`** puts files back the way they were before the last approved change. It can't un-run shell commands; nothing can.
+- **It stays in your project folder.** Paths outside it, including sneaky symlinks, are refused. `.env` files, `node_modules` and `.git` are skipped in searches.
+- **The web can't boss it around.** Web pages are marked as untrusted, and the agent is told never to follow instructions inside them. It can only reach public websites: never your computer, your home network or cloud-server internals, even through redirects.
+- **MCP tools ask first.** Every call, unless you've marked that server as trusted.
+- **Your keys stay on your computer** in `~/.fuc/.env`, sent only to the provider you picked. `fuc-code doctor` never prints them.
 
 ## Configuration
 
-`fuc-code setup` handles everything for most people. To configure by hand, set these as environment variables or in a `.env` file.
+`fuc-code setup` does all of this for you. For the control freaks, set these as environment variables or in a `.env` file.
 
-fuc-code reads settings in this order, and the first one found wins:
+fuc-code looks for settings in this order, and the first one found wins:
 1. Environment variables
 2. `.env` in your current project folder
 3. `~/.fuc/.env` (written by `fuc-code setup`)
@@ -213,29 +230,30 @@ fuc-code reads settings in this order, and the first one found wins:
 | `FUC_LOCAL_FALLBACK` | `0` turns off switching to the local model when the cloud fails |
 | `FUC_ALLOW_SHELL` | `1` lets the agent suggest shell commands (each still needs approval) |
 | `FIRECRAWL_API_KEY` | Optional: lets the agent search the web ([firecrawl.dev](https://firecrawl.dev)) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID` | Your Telegram bot and chat ID (setup fills these in) |
 | `FUC_MAX_TOOL_OUTPUT_CHARS` | Max characters per tool result sent to the model (default 6000) |
 | `FUC_MAX_DEPTH`, `FUC_MAX_FILES` | Folder search limits (defaults 10 and 5000) |
 | `SKILLS_DIRS` | Extra folders containing `SKILL.md` files, separated by `;` |
 | `FUC_NO_UPDATE_CHECK` | `1` turns off the "update available" notice |
 | `FUC_NO_BANNER` | `1` shows a compact header instead of the big logo |
-| `FUC_PLAIN` | `1` turns off the cheeky "Really fuced up" / "You damn good fucer" lines (for work or demos) |
+| `FUC_PLAIN` | `1` turns off the "Really fuced up" and "You damn good fucer" lines. For work, demos, or when your boss is behind you. |
 
-## Telegram (control it from your phone)
+## Telegram (boss it around from your phone)
 
-Each person uses their own bot, and their own keys for the AI provider and Firecrawl.
+Start a job at your desk, approve it from the bus. Everyone uses their own bot and their own keys.
 
-1. In Telegram, message [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the **token** it gives you.
-2. Message [@userinfobot](https://t.me/userinfobot) to get your numeric **chat ID**.
-3. Run `fuc-code setup`. Under **Optional extras**, pick **Telegram bot** and paste both. The token is checked with Telegram and saved to your `~/.fuc/.env`.
-4. In your project folder, run `fuc-code telegram` (or type `/telegram` inside a session), then open your bot in Telegram and confirm the workspace.
+1. Run `fuc-code setup` and pick **Telegram bot** under **Optional extras**.
+2. Setup opens [@BotFather](https://t.me/BotFather). Send it `/newbot`, pick a name, and paste the token it gives you. Setup checks it with Telegram right away.
+3. Setup opens your new bot. Tap **Start**. That's it: fuc-code picks up your chat ID from that message, so no hunting for numbers. (If it doesn't arrive, you can type the ID from [@userinfobot](https://t.me/userinfobot) instead.)
+4. In your project folder, run `fuc-code telegram` (or `/telegram` inside a session), then confirm the workspace in the chat.
 
-In the chat, use `/ask <question>`, `/agent <task>`, `/plan <goal>` and `/cancel`. Agent changes wait for you to tap **Accept** before anything is written.
+In the chat: `/ask <question>`, `/agent <task>`, `/plan <goal>` and `/cancel`. The agent shows you the changes, and nothing is written until you tap **Accept**.
 
-Only your chat ID can use the bot. Sessions end after 15 minutes of inactivity, or send `/cancel`.
+Only your chat ID can use the bot. Strangers get silence. Sessions end after 15 minutes of nothing, or when you send `/cancel`.
 
-## MCP servers (extra tools)
+## MCP servers (more toys)
 
-fuc-code can use [MCP](https://modelcontextprotocol.io) servers, which give the agent extra tools such as GitHub, databases or a browser. Put them in `~/.fuc/mcp.json`. It's the same format as Claude Desktop and Cursor, so you can copy your config across:
+[MCP](https://modelcontextprotocol.io) servers give the agent extra tools: GitHub, databases, browsers, whatever you fancy. Put them in `~/.fuc/mcp.json`. It's the same format as Claude Desktop and Cursor, so you can steal your own config:
 
 ```json
 {
@@ -250,35 +268,37 @@ fuc-code can use [MCP](https://modelcontextprotocol.io) servers, which give the 
 }
 ```
 
-- MCP tools are used in **agent** mode. Type `/mcp` to see which servers connected and what tools they offer.
-- MCP tools run straight away and can do anything, so fuc-code **asks before each call**: allow once, allow for the rest of the session, or deny. Add `"trust": true` to a server to skip the question.
-- Only your own `~/.fuc/mcp.json` is read. A project folder can't add servers, so a cloned repository can't start programs on your computer.
+- MCP tools work in **agent** mode. Type `/mcp` to see what connected and what it can do.
+- MCP tools run straight away and can do *anything*, so fuc-code **asks before each call**: yes once, yes for the rest of the session, or no. Add `"trust": true` to a server you trust with your life.
+- Only your own `~/.fuc/mcp.json` counts. A project folder can't add servers, so a dodgy cloned repo can't start programs on your machine.
 
-## Troubleshooting
+## When things get fuced up
 
-Run **`fuc-code doctor`** first. It checks your setup and tells you what's missing.
+Errors start with **"Really fuced up."**, followed by what actually went wrong and how to fix it. Run **`fuc-code doctor`** first; it checks your setup and tells you what's missing.
 
-| Message | Fix |
+| It says | Do this |
 |---|---|
 | `not configured` / `API key is not set` | Run `fuc-code setup` |
 | `rejected the API key` | The key is wrong or expired. Make a new one and run `fuc-code setup` |
 | `can't use this model` / `decommissioned` | The provider retired that model. Pick another with `/model` or `fuc-code setup` |
-| `daily rate limit reached` | You used today's free quota. Wait, or switch with `/model` or `/provider` |
-| `per-minute rate limit reached` | Wait a few seconds and try again. Shorter requests help |
+| `daily rate limit reached` | You've used today's free quota. Wait, or switch with `/model` or `/provider` |
+| `per-minute rate limit reached` | Wait a few seconds, try again. Smaller requests help |
+| `malformed tool call` | Free model hiccup. Try again, or use a steadier model with `/model` |
+| `conversation is too long` | Run `/compact` to summarise it, or `/clear` to start over |
 | `free models only work inside the OpenCode app` | Use a paid OpenCode Zen model, or switch to OpenRouter |
-| `certificate is not yet valid` | Your computer's clock is wrong. On Windows: *Settings → Time & language → Date & time → Sync now* |
+| `certificate is not yet valid` | Your computer's clock is lying. On Windows: *Settings → Time & language → Date & time → Sync now* |
 | `No local model server is running` | Start Ollama or llama-server, or check `LOCAL_MODEL_BASE_URL` |
-| `fuc-code: command not found` | Close and reopen your terminal. If it persists, make sure npm's global folder is on your PATH (`npm prefix -g`) |
-| Answers are poor or the agent loops | Try a stronger model with `/model`, use `/clear` to start fresh, or give more detail and `@file` the relevant files |
+| `fuc-code: command not found` | Close and reopen your terminal. Still nothing? Make sure npm's global folder is on your PATH (`npm prefix -g`) |
+| Answers are rubbish or it goes in circles | Try a stronger model with `/model`, `/clear` to start fresh, or give more detail and `@file` the relevant files |
 
 ## Update and uninstall
 
 ```bash
-npm install -g fuc-code@latest   # update (fuc-code tells you when one is available)
-npm uninstall -g fuc-code        # uninstall
+npm install -g fuc-code@latest   # update (fuc-code tells you when there's a new one)
+npm uninstall -g fuc-code        # break up with it
 ```
 
-To also remove your saved settings, delete the `~/.fuc` folder.
+To wipe your saved settings too, delete the `~/.fuc` folder. No hard feelings.
 
 ---
 
